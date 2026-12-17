@@ -49,11 +49,13 @@ class MainActivity : ComponentActivity() {
                         val authNotConfigured = stringResource(R.string.auth_not_configured)
                         val forgotNotConfigured = stringResource(R.string.forgot_not_configured)
                         val registrationNotConfigured = stringResource(R.string.registration_not_configured)
+                        val googleNotConfigured = stringResource(R.string.google_not_configured)
                         LoginScreen(
                             errorMessage = message,
                             onLogin = { _, _ -> message = authNotConfigured },
+                            onRegister = { _, _, _, _ -> message = registrationNotConfigured },
+                            onGoogleSignIn = { message = googleNotConfigured },
                             onForgotPassword = { message = forgotNotConfigured },
-                            onRegister = { message = registrationNotConfigured },
                         )
                     }
                 }
