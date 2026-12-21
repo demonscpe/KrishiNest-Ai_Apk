@@ -1,0 +1,167 @@
+<resources>
+    <string name="app_name">KrishiNest AI</string>
+    <string name="brand_name">KrishiNest AI</string>
+    <string name="splash_tagline">समझदारी से उगाएं। हर पौधे को ट्रैक करें।</string>
+    <string name="splash_footer">from Rajesh · v1.0</string>
+
+    <!-- Common -->
+    <string name="back">वापस</string>
+    <string name="skip">छोड़ें</string>
+    <string name="next">आगे</string>
+    <string name="get_started">शुरू करें</string>
+    <string name="continue_label">जारी रखें</string>
+    <string name="cancel">रद्द करें</string>
+    <string name="send_link">रीसेट लिंक भेजें</string>
+    <string name="no_internet">इंटरनेट कनेक्शन नहीं है</string>
+    <string name="try_again">पुनः प्रयास करें</string>
+    <string name="lang_en">English</string>
+    <string name="lang_te">తెలుగు</string>
+    <string name="lang_hi">हिन्दी</string>
+
+    <!-- Onboarding -->
+    <string name="onboard_title_1">सत्यापित नर्सरियों से स्वस्थ पौध खरीदें</string>
+    <string name="onboard_desc_1">पास की नर्सरियां खोजें, कीमतों की तुलना करें और अपने खेत के लिए मज़बूत पौध ऑर्डर करें।</string>
+    <string name="onboard_title_2">बैच, ऑर्डर और लिस्टिंग एक ही जगह प्रबंधित करें</string>
+    <string name="onboard_desc_2">नर्सरियां ट्रे, विकास चरण और किसान ऑर्डर आसानी से ट्रैक कर सकती हैं।</string>
+    <string name="onboard_title_3">ट्रे का QR स्कैन करें और पौधे का पूरा इतिहास देखें</string>
+    <string name="onboard_desc_3">रोपण से पहले उत्पत्ति, बैच स्वास्थ्य और गुणवत्ता पासपोर्ट सत्यापित करें।</string>
+
+    <!-- Welcome -->
+    <string name="welcome_title">KrishiNest में आपका स्वागत है</string>
+    <string name="welcome_subtitle">स्मार्ट नर्सरी, स्वस्थ पौध, बीज से खेत तक पूरी ट्रेसबिलिटी।</string>
+    <string name="login_button">लॉगिन</string>
+    <string name="create_account">खाता बनाएं</string>
+    <string name="continue_as_guest">अतिथि के रूप में देखें ›</string>
+
+    <!-- Login -->
+    <string name="welcome_back">वापसी पर स्वागत है</string>
+    <string name="login_subtitle">जारी रखने के लिए लॉगिन करें</string>
+    <string name="email_label">ईमेल पता</string>
+    <string name="password_label">पासवर्ड</string>
+    <string name="forgot_password">पासवर्ड भूल गए?</string>
+    <string name="forgot_title">पासवर्ड रीसेट करें</string>
+    <string name="forgot_desc">अपना ईमेल पता दर्ज करें। यदि खाता मौजूद है, तो हम पासवर्ड रीसेट लिंक भेजेंगे।</string>
+    <string name="forgot_sent_fallback">यदि वह खाता मौजूद है, तो पासवर्ड रीसेट ईमेल भेज दिया गया है।</string>
+    <string name="new_here">यहाँ नए हैं?</string>
+    <string name="show_password">पासवर्ड दिखाएं</string>
+    <string name="hide_password">पासवर्ड छिपाएं</string>
+    <string name="unlock_biometric">बायोमेट्रिक से अनलॉक करें</string>
+    <string name="biometric_title">KrishiNest AI अनलॉक करें</string>
+    <string name="biometric_subtitle">जारी रखने के लिए अपनी पहचान की पुष्टि करें</string>
+    <string name="biometric_use_password">पासवर्ड का उपयोग करें</string>
+
+    <!-- Role selection -->
+    <string name="choose_role_title">मैं एक…</string>
+    <string name="choose_role_subtitle">चुनें कि आप KrishiNest AI का उपयोग कैसे करना चाहते हैं।</string>
+    <string name="farmer_role">किसान</string>
+    <string name="farmer_role_desc">पौध खरीदें, ज़मीन और फसलें प्रबंधित करें</string>
+    <string name="nursery_role">नर्सरी मालिक</string>
+    <string name="nursery_role_desc">पौध बेचें, बैच और ऑर्डर प्रबंधित करें</string>
+
+    <!-- Farmer register -->
+    <string name="farmer_reg_title">किसान खाता</string>
+    <string name="farmer_reg_subtitle">सत्यापित पौध खोजने के लिए त्वरित पंजीकरण।</string>
+    <string name="name_label">पूरा नाम</string>
+    <string name="phone_label">फ़ोन नंबर</string>
+    <string name="confirm_password_label">पासवर्ड की पुष्टि करें</string>
+    <string name="agree_terms">मैं नियम और गोपनीयता नीति से सहमत हूँ</string>
+    <string name="create_farmer_button">खाता बनाएं</string>
+
+    <!-- Password strength -->
+    <string name="pwd_weak">कमज़ोर पासवर्ड — बड़े अक्षर, अंक या चिह्न जोड़ें</string>
+    <string name="pwd_fair">मध्यम पासवर्ड — लगभग तैयार</string>
+    <string name="pwd_strong">मज़बूत पासवर्ड</string>
+
+    <!-- Validation -->
+    <string name="err_name">अपना पूरा नाम दर्ज करें (कम से कम 2 अक्षर)</string>
+    <string name="err_phone">सही फ़ोन नंबर दर्ज करें</string>
+    <string name="err_email">सही ईमेल पता दर्ज करें</string>
+    <string name="err_password_min">पासवर्ड कम से कम 8 अक्षरों का होना चाहिए</string>
+    <string name="err_password_match">पासवर्ड मेल नहीं खाते</string>
+    <string name="err_terms">कृपया आगे बढ़ने के लिए नियमों से सहमत हों</string>
+    <string name="err_required">यह फ़ील्ड आवश्यक है</string>
+    <string name="err_pin">6 अंकों का पिन कोड दर्ज करें</string>
+    <string name="err_number">सही संख्या दर्ज करें</string>
+    <string name="err_categories">कम से कम एक श्रेणी चुनें</string>
+    <string name="err_delivery_radius">डिलीवरी दूरी (कि.मी.) दर्ज करें</string>
+
+    <!-- Nursery register -->
+    <string name="nursery_reg_title">नर्सरी पंजीकरण</string>
+    <string name="step_of">चरण %1$d / 3</string>
+    <string name="nursery_step1_title">खाता विवरण</string>
+    <string name="nursery_step1_desc">आपके नर्सरी डैशबोर्ड में लॉगिन के लिए उपयोग होगा।</string>
+    <string name="nursery_step2_title">व्यवसाय विवरण</string>
+    <string name="nursery_step2_desc">किसानों को अपनी नर्सरी और पौध के बारे में बताएं।</string>
+    <string name="nursery_step3_title">पता और डिलीवरी</string>
+    <string name="nursery_step3_desc">आस-पास के किसानों को आप तक पहुँचने में मदद करें।</string>
+    <string name="nursery_name_label">नर्सरी का नाम</string>
+    <string name="owner_name_label">मालिक का नाम</string>
+    <string name="reg_number_label">पंजीकरण संख्या</string>
+    <string name="years_label">संचालन के वर्ष</string>
+    <string name="nursery_type_label">नर्सरी प्रकार</string>
+    <string name="type_retail">रिटेल</string>
+    <string name="type_wholesale">होलसेल</string>
+    <string name="type_both">दोनों</string>
+    <string name="categories_label">श्रेणियाँ</string>
+    <string name="cat_fruit">फल</string>
+    <string name="cat_vegetable">सब्ज़ी</string>
+    <string name="cat_ornamental">सजावटी</string>
+    <string name="cat_medicinal">औषधीय</string>
+    <string name="cat_forest">वन</string>
+    <string name="cat_plantation">बागान</string>
+    <string name="specialties_label">विशेषताएं (जैसे ग्राफ़्टेड आम, हाइब्रिड टमाटर)</string>
+    <string name="capacity_label">उत्पादन क्षमता</string>
+    <string name="period_month">प्रति माह</string>
+    <string name="period_season">प्रति सीज़न</string>
+    <string name="address_label">पता</string>
+    <string name="village_label">गाँव / शहर</string>
+    <string name="mandal_label">मंडल / तालुका</string>
+    <string name="district_label">ज़िला</string>
+    <string name="state_label">राज्य</string>
+    <string name="pin_label">पिन कोड</string>
+    <string name="delivery_available_label">डिलीवरी उपलब्ध</string>
+    <string name="delivery_radius_label">डिलीवरी दूरी (कि.मी.)</string>
+    <string name="create_nursery_button">नर्सरी खाता बनाएं</string>
+    <string name="nursery_photos_note">फ़ोटो और सत्यापन दस्तावेज़ बाद में आपकी प्रोफ़ाइल से अपलोड किए जा सकते हैं।</string>
+    <string name="nursery_success_title">पंजीकरण जमा हो गया!</string>
+    <string name="nursery_success_body">आपकी नर्सरी समीक्षाधीन है और स्वीकृति के बाद Verified बैज प्राप्त करेगी।</string>
+    <string name="go_to_dashboard">डैशबोर्ड पर जाएं</string>
+
+    <!-- Guest marketplace -->
+    <string name="marketplace_title">मार्केटप्लेस देखें</string>
+    <string name="tab_seedlings">पौध</string>
+    <string name="tab_nurseries">नर्सरियां</string>
+    <string name="search_hint">फसल, किस्म या नर्सरी खोजें…</string>
+    <string name="verified_badge">सत्यापित</string>
+    <string name="delivery_badge">डिलीवरी</string>
+    <string name="per_plant">₹%1$s / पौधा</string>
+    <string name="plants_available">%1$d उपलब्ध</string>
+    <string name="empty_listings">अभी कोई प्रकाशित पौध लिस्टिंग नहीं है।</string>
+    <string name="empty_nurseries">अभी कोई नर्सरी सूचीबद्ध नहीं है।</string>
+    <string name="guest_cta">ऑर्डर के लिए लॉगिन</string>
+
+    <!-- Role homes -->
+    <string name="farmer_home_title">किसान होम</string>
+    <string name="nursery_home_title">नर्सरी होम</string>
+    <string name="signed_in_as">%1$s के रूप में लॉगिन</string>
+    <string name="pending_review_banner">आपकी नर्सरी समीक्षाधीन है और स्वीकृति के बाद Verified बैज प्राप्त करेगी।</string>
+    <string name="biometric_toggle">अगली बार बायोमेट्रिक अनलॉक</string>
+    <string name="biometric_unavailable">इस डिवाइस पर बायोमेट्रिक अनलॉक उपलब्ध नहीं है।</string>
+    <string name="browse_marketplace">मार्केटप्लेस देखें</string>
+    <string name="sign_out">साइन आउट</string>
+    <string name="unsupported_title">यह खाता मोबाइल पर समर्थित नहीं है</string>
+    <string name="unsupported_body">आपकी भूमिका (%1$s) वर्तमान में KrishiNest AI वेब ऐप पर प्रबंधित की जाती है।</string>
+    <string name="language_label">भाषा</string>
+    <string name="switch_to_light">लाइट मोड पर स्विच करें</string>
+    <string name="switch_to_dark">डार्क मोड पर स्विच करें</string>
+    <string name="login_success">लॉगिन सफल! वापसी पर स्वागत है।</string>
+    <string name="register_success">खाता सफलतापूर्वक बन गया!</string>
+    <string name="sign_in_instead">इसके बजाय लॉगिन करें</string>
+    <string name="refresh_profile">प्रोफ़ाइल रीफ़्रेश करें</string>
+    <string name="account_details_label">खाता विवरण</string>
+    <string name="status_verified">सत्यापित</string>
+    <string name="status_pending">समीक्षाधीन</string>
+    <string name="status_rejected">सत्यापन अस्वीकृत</string>
+    <string name="status_unverified">अभी सत्यापित नहीं</string>
+    <string name="dismiss">बंद करें</string>
+</resources>

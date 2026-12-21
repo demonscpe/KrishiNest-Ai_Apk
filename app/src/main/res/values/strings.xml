@@ -1,34 +1,167 @@
 <resources>
     <string name="app_name">KrishiNest AI</string>
     <string name="brand_name">KrishiNest AI</string>
-    <string name="splash_tagline">Smart nursery. Healthy seedlings.\nTraceable from seed to farm.</string>
-    <string name="splash_footer">Intelligent Cloud–Mobile Precision Agriculture</string>
-    <string name="login_brand_caption">Smart farming starts here.</string>
+    <string name="splash_tagline">Grow smarter. Trace every plant.</string>
+    <string name="splash_footer">from Rajesh · v1.0</string>
+
+    <!-- Common -->
+    <string name="back">Back</string>
+    <string name="skip">Skip</string>
+    <string name="next">Next</string>
+    <string name="get_started">Get started</string>
+    <string name="continue_label">Continue</string>
+    <string name="cancel">Cancel</string>
+    <string name="send_link">Send reset link</string>
+    <string name="no_internet">No internet connection</string>
+    <string name="try_again">Try again</string>
+    <string name="lang_en">English</string>
+    <string name="lang_te">తెలుగు</string>
+    <string name="lang_hi">हिन्दी</string>
+
+    <!-- Onboarding -->
+    <string name="onboard_title_1">Buy healthy seedlings from verified nurseries</string>
+    <string name="onboard_desc_1">Discover nearby nurseries, compare prices and order strong seedlings for your farm.</string>
+    <string name="onboard_title_2">Manage batches, orders and listings in one place</string>
+    <string name="onboard_desc_2">Nurseries can track sowing trays, growth stages and incoming farmer orders effortlessly.</string>
+    <string name="onboard_title_3">Scan a tray QR and see the plant\'s full history</string>
+    <string name="onboard_desc_3">Verify origin, batch health and quality passport records before planting.</string>
+
+    <!-- Welcome -->
+    <string name="welcome_title">Welcome to KrishiNest</string>
+    <string name="welcome_subtitle">Smart nurseries, healthy seedlings, traceable from seed to farm.</string>
+    <string name="login_button">Login</string>
+    <string name="create_account">Create account</string>
+    <string name="continue_as_guest">Continue as guest ›</string>
+
+    <!-- Login -->
     <string name="welcome_back">Welcome back</string>
-    <string name="login_subtitle">Sign in to continue to your farm.</string>
-    <string name="sign_in_tab">Sign in</string>
-    <string name="create_account_tab">Create account</string>
-    <string name="create_account_title">Create your account</string>
-    <string name="create_account_hint">Join KrishiNest AI to grow with confidence.</string>
-    <string name="name_label">Full name</string>
-    <string name="choose_role">Choose your role</string>
-    <string name="farmer_role">Farmer</string>
-    <string name="farmer_role_hint">Manage your farm</string>
-    <string name="nursery_role">Nursery</string>
-    <string name="nursery_role_hint">Grow and manage plants</string>
+    <string name="login_subtitle">Login to continue</string>
     <string name="email_label">Email address</string>
     <string name="password_label">Password</string>
     <string name="forgot_password">Forgot password?</string>
-    <string name="sign_in_button">Sign in</string>
-    <string name="create_account_button">Create account</string>
-    <string name="or_continue_with">or continue with</string>
-    <string name="google_sign_in">Continue with Google</string>
-    <string name="new_to_krishinest">New to KrishiNest AI?</string>
-    <string name="already_have_account">Already have an account?</string>
-    <string name="create_account">Create account</string>
-    <string name="login_footer">UI preview — authentication is not connected yet.</string>
-    <string name="auth_not_configured">Sign-in service is not connected yet.</string>
-    <string name="forgot_not_configured">Password recovery will be available when account services are connected.</string>
-    <string name="registration_not_configured">Account registration is not connected yet.</string>
-    <string name="google_not_configured">Google sign-in is not connected yet.</string>
+    <string name="forgot_title">Reset password</string>
+    <string name="forgot_desc">Enter your email address. If an account exists, we will send a password reset link.</string>
+    <string name="forgot_sent_fallback">If that account exists, a password reset email has been sent.</string>
+    <string name="new_here">New here?</string>
+    <string name="show_password">Show password</string>
+    <string name="hide_password">Hide password</string>
+    <string name="unlock_biometric">Unlock with biometrics</string>
+    <string name="biometric_title">Unlock KrishiNest AI</string>
+    <string name="biometric_subtitle">Confirm your identity to continue</string>
+    <string name="biometric_use_password">Use password</string>
+
+    <!-- Role selection -->
+    <string name="choose_role_title">I am a…</string>
+    <string name="choose_role_subtitle">Choose how you want to use KrishiNest AI.</string>
+    <string name="farmer_role">Farmer</string>
+    <string name="farmer_role_desc">Buy seedlings, manage land and crops</string>
+    <string name="nursery_role">Nursery owner</string>
+    <string name="nursery_role_desc">Sell seedlings, manage batches and orders</string>
+
+    <!-- Farmer register -->
+    <string name="farmer_reg_title">Farmer account</string>
+    <string name="farmer_reg_subtitle">A quick setup to start finding verified seedlings.</string>
+    <string name="name_label">Full name</string>
+    <string name="phone_label">Phone number</string>
+    <string name="confirm_password_label">Confirm password</string>
+    <string name="agree_terms">I agree to the terms and privacy policy</string>
+    <string name="create_farmer_button">Create account</string>
+
+    <!-- Password strength -->
+    <string name="pwd_weak">Weak password — add uppercase, numbers or symbols</string>
+    <string name="pwd_fair">Fair password — almost there</string>
+    <string name="pwd_strong">Strong password</string>
+
+    <!-- Validation -->
+    <string name="err_name">Enter your full name (at least 2 characters)</string>
+    <string name="err_phone">Enter a valid phone number</string>
+    <string name="err_email">Enter a valid email address</string>
+    <string name="err_password_min">Password must be at least 8 characters</string>
+    <string name="err_password_match">Passwords do not match</string>
+    <string name="err_terms">Please agree to the terms to continue</string>
+    <string name="err_required">This field is required</string>
+    <string name="err_pin">Enter a 6-digit PIN code</string>
+    <string name="err_number">Enter a valid number</string>
+    <string name="err_categories">Select at least one category</string>
+    <string name="err_delivery_radius">Enter delivery radius in km</string>
+
+    <!-- Nursery register -->
+    <string name="nursery_reg_title">Nursery registration</string>
+    <string name="step_of">Step %1$d of 3</string>
+    <string name="nursery_step1_title">Account details</string>
+    <string name="nursery_step1_desc">Used to sign in to your nursery dashboard.</string>
+    <string name="nursery_step2_title">Business details</string>
+    <string name="nursery_step2_desc">Tell farmers about your nursery and seedlings.</string>
+    <string name="nursery_step3_title">Location &amp; delivery</string>
+    <string name="nursery_step3_desc">Help nearby farmers find and reach you.</string>
+    <string name="nursery_name_label">Nursery name</string>
+    <string name="owner_name_label">Owner name</string>
+    <string name="reg_number_label">Registration number</string>
+    <string name="years_label">Years in operation</string>
+    <string name="nursery_type_label">Nursery type</string>
+    <string name="type_retail">Retail</string>
+    <string name="type_wholesale">Wholesale</string>
+    <string name="type_both">Both</string>
+    <string name="categories_label">Categories</string>
+    <string name="cat_fruit">Fruit</string>
+    <string name="cat_vegetable">Vegetable</string>
+    <string name="cat_ornamental">Ornamental</string>
+    <string name="cat_medicinal">Medicinal</string>
+    <string name="cat_forest">Forest</string>
+    <string name="cat_plantation">Plantation</string>
+    <string name="specialties_label">Specialties (e.g. grafted mango, hybrid tomato)</string>
+    <string name="capacity_label">Production capacity</string>
+    <string name="period_month">Per month</string>
+    <string name="period_season">Per season</string>
+    <string name="address_label">Address line</string>
+    <string name="village_label">Village / Town</string>
+    <string name="mandal_label">Mandal / Taluk</string>
+    <string name="district_label">District</string>
+    <string name="state_label">State</string>
+    <string name="pin_label">PIN code</string>
+    <string name="delivery_available_label">Delivery available</string>
+    <string name="delivery_radius_label">Delivery radius (km)</string>
+    <string name="create_nursery_button">Create nursery account</string>
+    <string name="nursery_photos_note">Photos and verification documents can be uploaded later from your Profile.</string>
+    <string name="nursery_success_title">Registration submitted!</string>
+    <string name="nursery_success_body">Your nursery is under review and will get the Verified badge after approval.</string>
+    <string name="go_to_dashboard">Go to dashboard</string>
+
+    <!-- Guest marketplace -->
+    <string name="marketplace_title">Explore marketplace</string>
+    <string name="tab_seedlings">Seedlings</string>
+    <string name="tab_nurseries">Nurseries</string>
+    <string name="search_hint">Search crop, variety or nursery…</string>
+    <string name="verified_badge">Verified</string>
+    <string name="delivery_badge">Delivery</string>
+    <string name="per_plant">₹%1$s / plant</string>
+    <string name="plants_available">%1$d available</string>
+    <string name="empty_listings">No published seedling listings yet.</string>
+    <string name="empty_nurseries">No nurseries listed yet.</string>
+    <string name="guest_cta">Sign in to order</string>
+
+    <!-- Role homes -->
+    <string name="farmer_home_title">Farmer Home</string>
+    <string name="nursery_home_title">Nursery Home</string>
+    <string name="signed_in_as">Signed in as %1$s</string>
+    <string name="pending_review_banner">Your nursery is under review and will get the Verified badge after approval.</string>
+    <string name="biometric_toggle">Biometric unlock on next open</string>
+    <string name="biometric_unavailable">Biometric unlock is not available on this device.</string>
+    <string name="browse_marketplace">Browse marketplace</string>
+    <string name="sign_out">Sign out</string>
+    <string name="unsupported_title">Account not supported on mobile</string>
+    <string name="unsupported_body">Your role (%1$s) is currently managed on the KrishiNest AI web app.</string>
+    <string name="language_label">Language</string>
+    <string name="switch_to_light">Switch to light mode</string>
+    <string name="switch_to_dark">Switch to dark mode</string>
+    <string name="login_success">Login successful! Welcome back.</string>
+    <string name="register_success">Account created successfully!</string>
+    <string name="sign_in_instead">Sign in instead</string>
+    <string name="refresh_profile">Refresh profile</string>
+    <string name="account_details_label">Account details</string>
+    <string name="status_verified">Verified</string>
+    <string name="status_pending">Under review</string>
+    <string name="status_rejected">Verification rejected</string>
+    <string name="status_unverified">Not verified yet</string>
+    <string name="dismiss">Dismiss</string>
 </resources>

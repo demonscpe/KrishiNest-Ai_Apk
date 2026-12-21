@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.KrishiNest_Ai" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0D1510</item>
+        <item name="android:colorAccent">#4CAF50</item>
+        <item name="android:fontFamily">@font/georama</item>
+    </style>
+
+    <style name="Theme.KrishiNest_Ai.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#0A5030</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_leaf</item>
+        <item name="postSplashScreenTheme">@style/Theme.KrishiNest_Ai</item>
+    </style>
+</resources>

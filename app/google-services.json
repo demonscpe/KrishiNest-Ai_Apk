@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "27223201625",
+    "project_id": "krishinest-ai",
+    "storage_bucket": "krishinest-ai.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:27223201625:android:d2e4d1c2249f144e57de48",
+        "android_client_info": {
+          "package_name": "com.krishinest.ai"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "27223201625-gposmk5t83uqm7vv2hf5kjg1qhgi7g3p.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDZ8tAM_IYQ_6fnNPGUN5L3Upkc_ESVb94"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "27223201625-gposmk5t83uqm7vv2hf5kjg1qhgi7g3p.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

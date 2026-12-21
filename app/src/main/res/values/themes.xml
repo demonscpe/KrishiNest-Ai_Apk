@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-
     <style name="Theme.KrishiNest_Ai" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#F6FAF7</item>
+        <item name="android:windowBackground">#FAFCF9</item>
         <item name="android:colorAccent">#0A5030</item>
+        <item name="android:fontFamily">@font/georama</item>
     </style>
 
     <style name="Theme.KrishiNest_Ai.Splash" parent="Theme.SplashScreen">

@@ -1,0 +1,167 @@
+<resources>
+    <string name="app_name">KrishiNest AI</string>
+    <string name="brand_name">KrishiNest AI</string>
+    <string name="splash_tagline">తెలివిగా పెంచండి. ప్రతి మొక్కను ట్రేస్ చేయండి.</string>
+    <string name="splash_footer">from Rajesh · v1.0</string>
+
+    <!-- Common -->
+    <string name="back">వెనుకకు</string>
+    <string name="skip">దాటవేయండి</string>
+    <string name="next">తరువాత</string>
+    <string name="get_started">ప్రారంభించండి</string>
+    <string name="continue_label">కొనసాగండి</string>
+    <string name="cancel">రద్దు</string>
+    <string name="send_link">రీసెట్ లింక్ పంపండి</string>
+    <string name="no_internet">ఇంటర్నెట్ కనెక్షన్ లేదు</string>
+    <string name="try_again">మళ్ళీ ప్రయత్నించండి</string>
+    <string name="lang_en">English</string>
+    <string name="lang_te">తెలుగు</string>
+    <string name="lang_hi">हिन्दी</string>
+
+    <!-- Onboarding -->
+    <string name="onboard_title_1">ధృవీకరించబడిన నర్సరీల నుండి ఆరోగ్యకరమైన మొక్కలను కొనండి</string>
+    <string name="onboard_desc_1">సమీప నర్సరీలను కనుగొనండి, ధరలను పోల్చి మీ పొలానికి బలమైన మొక్కలను ఆర్డర్ చేయండి.</string>
+    <string name="onboard_title_2">బ్యాచ్‌లు, ఆర్డర్లు, లిస్టింగ్‌లను ఒకే చోట నిర్వహించండి</string>
+    <string name="onboard_desc_2">నర్సరీలు విత్తన ట్రేలు, పెరుగుదల దశలు మరియు రైతు ఆర్డర్లను సులభంగా ట్రాక్ చేయవచ్చు.</string>
+    <string name="onboard_title_3">ట్రే QR స్కాన్ చేసి మొక్క పూర్తి చరిత్రను చూడండి</string>
+    <string name="onboard_desc_3">నాటడానికి ముందు మూలం, బ్యాచ్ ఆరోగ్యం మరియు నాణ్యత పాస్‌పోర్ట్ వివరాలు నిర్ధారించుకోండి.</string>
+
+    <!-- Welcome -->
+    <string name="welcome_title">KrishiNest కు స్వాగతం</string>
+    <string name="welcome_subtitle">స్మార్ట్ నర్సరీలు, ఆరోగ్యకరమైన మొక్కలు, విత్తనం నుండి పొలం వరకు ట్రేసబిలిటీ.</string>
+    <string name="login_button">లాగిన్</string>
+    <string name="create_account">ఖాతా సృష్టించండి</string>
+    <string name="continue_as_guest">అతిథిగా కొనసాగండి ›</string>
+
+    <!-- Login -->
+    <string name="welcome_back">మళ్ళీ స్వాగతం</string>
+    <string name="login_subtitle">కొనసాగడానికి లాగిన్ అవ్వండి</string>
+    <string name="email_label">ఇమెయిల్ చిరునామా</string>
+    <string name="password_label">పాస్‌వర్డ్</string>
+    <string name="forgot_password">పాస్‌వర్డ్ మర్చిపోయారా?</string>
+    <string name="forgot_title">పాస్‌వర్డ్ రీసెట్ చేయండి</string>
+    <string name="forgot_desc">మీ ఇమెయిల్ నమోదు చేయండి. ఖాతా ఉంటే పాస్‌వర్డ్ రీసెట్ లింక్ పంపుతాము.</string>
+    <string name="forgot_sent_fallback">ఆ ఖాతా ఉంటే, పాస్‌వర్డ్ రీసెట్ ఇమెయిల్ పంపబడింది.</string>
+    <string name="new_here">కొత్తగా వచ్చారా?</string>
+    <string name="show_password">పాస్‌వర్డ్ చూపు</string>
+    <string name="hide_password">పాస్‌వర్డ్ దాచు</string>
+    <string name="unlock_biometric">బయోమెట్రిక్‌తో అన్‌లాక్ చేయండి</string>
+    <string name="biometric_title">KrishiNest AI అన్‌లాక్ చేయండి</string>
+    <string name="biometric_subtitle">కొనసాగడానికి మీ గుర్తింపును నిర్ధారించండి</string>
+    <string name="biometric_use_password">పాస్‌వర్డ్ ఉపయోగించండి</string>
+
+    <!-- Role selection -->
+    <string name="choose_role_title">నేను ఒక…</string>
+    <string name="choose_role_subtitle">KrishiNest AI ను మీరు ఎలా ఉపయోగించాలనుకుంటున్నారో ఎంచుకోండి.</string>
+    <string name="farmer_role">రైతు</string>
+    <string name="farmer_role_desc">మొక్కలు కొనండి, భూమి మరియు పంటలను నిర్వహించండి</string>
+    <string name="nursery_role">నర్సరీ యజమాని</string>
+    <string name="nursery_role_desc">మొక్కలు అమ్మండి, బ్యాచ్‌లు మరియు ఆర్డర్లను నిర్వహించండి</string>
+
+    <!-- Farmer register -->
+    <string name="farmer_reg_title">రైతు ఖాతా</string>
+    <string name="farmer_reg_subtitle">ధృవీకరించబడిన మొక్కలను కనుగొనడానికి త్వరిత నమోదు.</string>
+    <string name="name_label">పూర్తి పేరు</string>
+    <string name="phone_label">ఫోన్ నంబర్</string>
+    <string name="confirm_password_label">పాస్‌వర్డ్ నిర్ధారించండి</string>
+    <string name="agree_terms">నేను నిబంధనలు మరియు గోప్యతా విధానానికి అంగీకరిస్తున్నాను</string>
+    <string name="create_farmer_button">ఖాతా సృష్టించండి</string>
+
+    <!-- Password strength -->
+    <string name="pwd_weak">బలహీన పాస్‌వర్డ్ — పెద్ద అక్షరాలు, సంఖ్యలు లేదా చిహ్నాలు జోడించండి</string>
+    <string name="pwd_fair">మంచి పాస్‌వర్డ్ — ఇంకా కొంచెం బలపరచండి</string>
+    <string name="pwd_strong">బలమైన పాస్‌వర్డ్</string>
+
+    <!-- Validation -->
+    <string name="err_name">మీ పూర్తి పేరు నమోదు చేయండి (కనీసం 2 అక్షరాలు)</string>
+    <string name="err_phone">సరైన ఫోన్ నంబర్ నమోదు చేయండి</string>
+    <string name="err_email">సరైన ఇమెయిల్ చిరునామా నమోదు చేయండి</string>
+    <string name="err_password_min">పాస్‌వర్డ్ కనీసం 8 అక్షరాలు ఉండాలి</string>
+    <string name="err_password_match">పాస్‌వర్డ్‌లు సరిపోలడం లేదు</string>
+    <string name="err_terms">కొనసాగడానికి దయచేసి నిబంధనలకు అంగీకరించండి</string>
+    <string name="err_required">ఈ వివరాలు తప్పనిసరి</string>
+    <string name="err_pin">6 అంకెల పిన్ కోడ్ నమోదు చేయండి</string>
+    <string name="err_number">సరైన సంఖ్య నమోదు చేయండి</string>
+    <string name="err_categories">కనీసం ఒక వర్గాన్ని ఎంచుకోండి</string>
+    <string name="err_delivery_radius">డెలివరీ దూరం (కి.మీ) నమోదు చేయండి</string>
+
+    <!-- Nursery register -->
+    <string name="nursery_reg_title">నర్సరీ నమోదు</string>
+    <string name="step_of">దశ %1$d / 3</string>
+    <string name="nursery_step1_title">ఖాతా వివరాలు</string>
+    <string name="nursery_step1_desc">మీ నర్సరీ డ్యాష్‌బోర్డ్‌కు లాగిన్ అవ్వడానికి ఉపయోగించబడుతుంది.</string>
+    <string name="nursery_step2_title">వ్యాపార వివరాలు</string>
+    <string name="nursery_step2_desc">మీ నర్సరీ మరియు మొక్కల గురించి రైతులకు తెలియజేయండి.</string>
+    <string name="nursery_step3_title">చిరునామా మరియు డెలివరీ</string>
+    <string name="nursery_step3_desc">సమీప రైతులు మిమ్మల్ని సులభంగా కనుగొనేందుకు సహాయపడుతుంది.</string>
+    <string name="nursery_name_label">నర్సరీ పేరు</string>
+    <string name="owner_name_label">యజమాని పేరు</string>
+    <string name="reg_number_label">రిజిస్ట్రేషన్ నంబర్</string>
+    <string name="years_label">నిర్వహణ సంవత్సరాలు</string>
+    <string name="nursery_type_label">నర్సరీ రకం</string>
+    <string name="type_retail">రిటైల్</string>
+    <string name="type_wholesale">హోల్‌సేల్</string>
+    <string name="type_both">రెండూ</string>
+    <string name="categories_label">వర్గాలు</string>
+    <string name="cat_fruit">పండ్లు</string>
+    <string name="cat_vegetable">కూరగాయలు</string>
+    <string name="cat_ornamental">అలంకార</string>
+    <string name="cat_medicinal">ఔషధ</string>
+    <string name="cat_forest">అటవీ</string>
+    <string name="cat_plantation">తోట</string>
+    <string name="specialties_label">ప్రత్యేకతలు (ఉదా: మామిడి, టమోటా)</string>
+    <string name="capacity_label">ఉత్పత్తి సామర్థ్యం</string>
+    <string name="period_month">నెలకు</string>
+    <string name="period_season">సీజన్‌కు</string>
+    <string name="address_label">చిరునామా</string>
+    <string name="village_label">గ్రామం / పట్టణం</string>
+    <string name="mandal_label">మండలం / తాలూకా</string>
+    <string name="district_label">జిల్లా</string>
+    <string name="state_label">రాష్ట్రం</string>
+    <string name="pin_label">పిన్ కోడ్</string>
+    <string name="delivery_available_label">డెలివరీ అందుబాటులో ఉంది</string>
+    <string name="delivery_radius_label">డెలివరీ దూరం (కి.మీ)</string>
+    <string name="create_nursery_button">నర్సరీ ఖాతా సృష్టించండి</string>
+    <string name="nursery_photos_note">ఫోటోలు మరియు ధృవీకరణ పత్రాలను తర్వాత మీ ప్రొఫైల్ నుండి అప్‌లోడ్ చేయవచ్చు.</string>
+    <string name="nursery_success_title">నమోదు సమర్పించబడింది!</string>
+    <string name="nursery_success_body">మీ నర్సరీ సమీక్షలో ఉంది. ఆమోదం తర్వాత ధృవీకరించబడిన (Verified) బ్యాడ్జ్ వస్తుంది.</string>
+    <string name="go_to_dashboard">డ్యాష్‌బోర్డ్‌కు వెళ్లండి</string>
+
+    <!-- Guest marketplace -->
+    <string name="marketplace_title">మార్కెట్‌ప్లేస్ చూడండి</string>
+    <string name="tab_seedlings">మొక్కలు</string>
+    <string name="tab_nurseries">నర్సరీలు</string>
+    <string name="search_hint">పంట, రకం లేదా నర్సరీ వెతకండి…</string>
+    <string name="verified_badge">ధృవీకరించబడింది</string>
+    <string name="delivery_badge">డెలివరీ</string>
+    <string name="per_plant">₹%1$s / మొక్క</string>
+    <string name="plants_available">%1$d అందుబాటులో</string>
+    <string name="empty_listings">ఇంకా మొక్కల లిస్టింగ్‌లు లేవు.</string>
+    <string name="empty_nurseries">ఇంకా నర్సరీలు లేవు.</string>
+    <string name="guest_cta">ఆర్డర్ చేయడానికి లాగిన్</string>
+
+    <!-- Role homes -->
+    <string name="farmer_home_title">రైతు హోమ్</string>
+    <string name="nursery_home_title">నర్సరీ హోమ్</string>
+    <string name="signed_in_as">%1$s గా లాగిన్ అయ్యారు</string>
+    <string name="pending_review_banner">మీ నర్సరీ సమీక్షలో ఉంది. ఆమోదం తర్వాత Verified బ్యాడ్జ్ వస్తుంది.</string>
+    <string name="biometric_toggle">తదుపరిసారి బయోమెట్రిక్ అన్‌లాక్</string>
+    <string name="biometric_unavailable">ఈ పరికరంలో బయోమెట్రిక్ అన్‌లాక్ అందుబాటులో లేదు.</string>
+    <string name="browse_marketplace">మార్కెట్‌ప్లేస్ చూడండి</string>
+    <string name="sign_out">సైన్ అవుట్</string>
+    <string name="unsupported_title">ఈ ఖాతా మొబైల్‌లో అందుబాటులో లేదు</string>
+    <string name="unsupported_body">మీ పాత్ర (%1$s) ప్రస్తుతం KrishiNest AI వెబ్ యాప్‌లో నిర్వహించబడుతుంది.</string>
+    <string name="language_label">భాష</string>
+    <string name="switch_to_light">లైట్ మోడ్‌కు మార్చండి</string>
+    <string name="switch_to_dark">డార్క్ మోడ్‌కు మార్చండి</string>
+    <string name="login_success">లాగిన్ విజయవంతమైంది! మళ్ళీ స్వాగతం.</string>
+    <string name="register_success">ఖాతా విజయవంతంగా సృష్టించబడింది!</string>
+    <string name="sign_in_instead">బదులుగా లాగిన్ అవ్వండి</string>
+    <string name="refresh_profile">ప్రొఫైల్ రిఫ్రెష్ చేయండి</string>
+    <string name="account_details_label">ఖాతా వివరాలు</string>
+    <string name="status_verified">ధృవీకరించబడింది</string>
+    <string name="status_pending">సమీక్షలో ఉంది</string>
+    <string name="status_rejected">ధృవీకరణ తిరస్కరించబడింది</string>
+    <string name="status_unverified">ఇంకా ధృవీకరించబడలేదు</string>
+    <string name="dismiss">మూసివేయి</string>
+</resources>
