@@ -3,9 +3,11 @@ package com.krishinest_ai.ui.nursery
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.krishinest_ai.backend.NurseryBackendService
 import com.krishinest_ai.data.AlertItem
 import com.krishinest_ai.data.ApiResult
 import com.krishinest_ai.data.AttentionItem
+import com.krishinest_ai.data.BatchHistoryEntry
 import com.krishinest_ai.data.FirebaseAuthClient
 import com.krishinest_ai.data.MarketplaceOrder
 import com.krishinest_ai.data.MessagePreview
@@ -15,12 +17,19 @@ import com.krishinest_ai.data.NurseryBatch
 import com.krishinest_ai.data.NurseryCacheStore
 import com.krishinest_ai.data.NurseryHomeState
 import com.krishinest_ai.data.NurseryIssue
+import com.krishinest_ai.data.NurseryReviewItem
 import com.krishinest_ai.data.NurseryShed
 import com.krishinest_ai.data.PlantRequestItem
+import com.krishinest_ai.data.QualityAssessmentItem
+import com.krishinest_ai.data.QueuedMutation
 import com.krishinest_ai.data.ReadySoonItem
 import com.krishinest_ai.data.SeedLot
 import com.krishinest_ai.data.SessionStore
+import com.krishinest_ai.data.ThreadMessageItem
 import com.krishinest_ai.data.WeatherSummary
+import com.krishinest_ai.ui.nursery.profile.FullNurseryProfile
+import com.krishinest_ai.ui.nursery.profile.ProfileSettingsState
+import com.krishinest_ai.ui.nursery.schemes.SchemeEvaluationResult
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,8 +48,243 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
     private val _state = MutableStateFlow(NurseryHomeState())
     val state: StateFlow<NurseryHomeState> = _state.asStateFlow()
 
+    private val _schemeEvaluation = MutableStateFlow<SchemeEvaluationResult?>(null)
+    val schemeEvaluation: StateFlow<SchemeEvaluationResult?> = _schemeEvaluation.asStateFlow()
+
+    private val _fullProfile = MutableStateFlow<FullNurseryProfile?>(null)
+    val fullProfile: StateFlow<FullNurseryProfile?> = _fullProfile.asStateFlow()
+
+    private val _profileSaving = MutableStateFlow(false)
+    val profileSaving: StateFlow<Boolean> = _profileSaving.asStateFlow()
+
+    private val _documentNames = MutableStateFlow<Map<String, String>>(emptyMap())
+    val documentNames: StateFlow<Map<String, String>> = _documentNames.asStateFlow()
+
+    private val _uploadError = MutableStateFlow<String?>(null)
+    val uploadError: StateFlow<String?> = _uploadError.asStateFlow()
+
+    private val _spaceSaving = MutableStateFlow(false)
+    val spaceSaving: StateFlow<Boolean> = _spaceSaving.asStateFlow()
+
+    private val _marketBusy = MutableStateFlow(false)
+    val marketBusy: StateFlow<Boolean> = _marketBusy.asStateFlow()
+
+    private val _settings = MutableStateFlow(
+        ProfileSettingsState(
+            lowDataMode = sessionStore.lowDataMode,
+            notifMaster = sessionStore.notifMaster,
+            notifOrders = sessionStore.notifOrders,
+            notifMessages = sessionStore.notifMessages,
+            notifLowStock = sessionStore.notifLowStock,
+            notifAlerts = sessionStore.notifAlerts,
+        ),
+    )
+    val settings: StateFlow<ProfileSettingsState> = _settings.asStateFlow()
+
+    private val backendService = com.krishinest_ai.backend.NurseryBackendService()
+
+    fun setLowDataMode(enabled: Boolean) {
+        sessionStore.lowDataMode = enabled
+        _settings.value = _settings.value.copy(lowDataMode = enabled)
+    }
+
+    fun updateNotificationPrefs(
+        master: Boolean? = null,
+        orders: Boolean? = null,
+        messages: Boolean? = null,
+        lowStock: Boolean? = null,
+        alerts: Boolean? = null,
+    ) {
+        val curr = _settings.value
+        val next = curr.copy(
+            notifMaster = master ?: curr.notifMaster,
+            notifOrders = orders ?: curr.notifOrders,
+            notifMessages = messages ?: curr.notifMessages,
+            notifLowStock = lowStock ?: curr.notifLowStock,
+            notifAlerts = alerts ?: curr.notifAlerts,
+        )
+        sessionStore.notifMaster = next.notifMaster
+        sessionStore.notifOrders = next.notifOrders
+        sessionStore.notifMessages = next.notifMessages
+        sessionStore.notifLowStock = next.notifLowStock
+        sessionStore.notifAlerts = next.notifAlerts
+        _settings.value = next
+    }
+
+    fun loadFullProfile() {
+        viewModelScope.launch {
+            val token = resolveToken() ?: return@launch
+            (backendService.getFullNurseryProfile(token) as? ApiResult.Success)?.data?.let { fp ->
+                _fullProfile.value = fp
+                resolveFileNames(token, fp.documentFileIds + fp.photoFileIds)
+            }
+        }
+    }
+
+    private fun resolveFileNames(token: String, fileIds: List<String>) {
+        fileIds.filter { it.isNotBlank() && !_documentNames.value.containsKey(it) }.forEach { fid ->
+            viewModelScope.launch {
+                val res = backendService.getFileDownloadUrl(token, fid)
+                if (res is ApiResult.Success && res.data.fileName.isNotBlank()) {
+                    _documentNames.value = _documentNames.value + (fid to res.data.fileName)
+                }
+            }
+        }
+    }
+
+    suspend fun getFileSignedUrl(fileId: String): ApiResult<NurseryBackendService.FileDownloadInfo> {
+        val token = resolveToken() ?: return ApiResult.Error("Session expired — please sign in again.")
+        val res = backendService.getFileDownloadUrl(token, fileId)
+        if (res is ApiResult.Success && res.data.fileName.isNotBlank()) {
+            _documentNames.value = _documentNames.value + (fileId to res.data.fileName)
+        }
+        return res
+    }
+
+    fun saveFullProfile(
+        updated: FullNurseryProfile,
+        onSuccess: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: return@launch
+            _profileSaving.value = true
+            when (val res = backendService.updateFullNurseryProfile(token, updated)) {
+                is ApiResult.Success -> {
+                    _fullProfile.value = res.data
+                    _profileSaving.value = false
+                    _state.value = _state.value.copy(
+                        actionMessage = "Nursery profile saved!",
+                        nurseryName = res.data.nurseryName,
+                        ownerName = res.data.ownerName,
+                        verified = res.data.verified,
+                        verificationStatus = res.data.verificationStatus,
+                        latitude = res.data.latitude,
+                        longitude = res.data.longitude,
+                    )
+                    onSuccess()
+                }
+                is ApiResult.Error -> {
+                    _profileSaving.value = false
+                    _state.value = _state.value.copy(errorMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun sendPasswordReset(email: String) {
+        viewModelScope.launch {
+            if (email.isBlank()) {
+                _state.value = _state.value.copy(errorMessage = "No account email available.")
+                return@launch
+            }
+            when (val res = firebaseAuth.sendPasswordReset(email.trim())) {
+                is ApiResult.Success -> {
+                    _state.value = _state.value.copy(actionMessage = "Password reset link sent to $email.")
+                }
+                is ApiResult.Error -> {
+                    _state.value = _state.value.copy(errorMessage = res.message)
+                }
+            }
+        }
+    }
+
     init {
+        val savedUrl = sessionStore.customBackendUrl
+        if (savedUrl.isNotBlank()) {
+            com.krishinest_ai.backend.BackendConfig.setCustomUrl(savedUrl)
+        }
         loadFromCache()
+    }
+
+    fun getCustomServerUrl(): String = sessionStore.customBackendUrl
+
+    fun setCustomServerUrl(url: String, onTested: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val clean = url.trim().trimEnd('/')
+            sessionStore.customBackendUrl = clean
+            com.krishinest_ai.backend.BackendConfig.setCustomUrl(clean)
+            if (clean.isNotBlank()) {
+                val res = backendService.checkHealthLive()
+                if (res is ApiResult.Success) {
+                    _state.value = _state.value.copy(actionMessage = "Connected to $clean!")
+                    refresh(silent = false)
+                    onTested(true, "Connected!")
+                } else {
+                    val msg = (res as? ApiResult.Error)?.message ?: "Could not reach $clean"
+                    onTested(false, msg)
+                }
+            } else {
+                _state.value = _state.value.copy(actionMessage = "Reset to auto-detect URL.")
+                refresh(silent = false)
+                onTested(true, "Auto-detect restored.")
+            }
+        }
+    }
+
+    suspend fun createSpaceDirect(
+        name: String,
+        capacity: Int,
+        structureType: String,
+        sections: List<String>,
+    ): ApiResult<NurseryShed> {
+        val token = resolveToken() ?: return ApiResult.Error("Sign in required.")
+        return backendService.createShed(token, name, capacity, structureType, sections)
+    }
+
+    suspend fun updateSpaceDirect(
+        shedId: String,
+        name: String,
+        capacity: Int,
+        structureType: String,
+        sections: List<String>,
+        photoFileIds: List<String>,
+    ): ApiResult<NurseryShed> {
+        val token = resolveToken() ?: return ApiResult.Error("Sign in required.")
+        return backendService.updateShed(token, shedId, name, capacity, structureType, sections, photoFileIds)
+    }
+
+    suspend fun createBatchDirect(
+        shedId: String,
+        section: String,
+        batchName: String,
+        crop: String,
+        variety: String,
+        sowingDate: String,
+        plantingDate: String?,
+        readyDate: String?,
+        seasonal: String,
+        seedLotId: String?,
+        seedQty: Int,
+        germ: Int,
+        plants: Int,
+        trays: Int?,
+        perTray: Int?,
+        stage: String,
+        status: String,
+        notes: String,
+    ): ApiResult<Unit> {
+        val token = resolveToken() ?: return ApiResult.Error("Sign in required.")
+        val payload = backendService.buildBatchPayload(
+            batchName = batchName,
+            crop = crop,
+            variety = variety,
+            sowingDate = sowingDate,
+            plantingDate = plantingDate,
+            expectedReadyDate = readyDate,
+            seasonalSuitability = seasonal,
+            seedQty = seedQty,
+            germinated = germ,
+            plantCount = plants,
+            trayCount = trays,
+            plantsPerTray = perTray,
+            stage = stage,
+            shedId = shedId,
+            section = section,
+            status = status,
+            seedLotId = seedLotId,
+            notes = notes,
+        )
+        return backendService.saveBatchRaw(token, null, payload)
     }
 
     private fun loadFromCache() {
@@ -107,6 +351,8 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
 
+            flushOfflineQueue(token)
+
             coroutineScope {
                 val metaDef = async { api.getProfileMeta(token) }
                 val batchesDef = async { api.getBatches(token) }
@@ -117,6 +363,8 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                 val listingsDef = async { api.getMyListings(token) }
                 val plantReqDef = async { api.getPlantRequests(token) }
                 val alertsDef = async { api.getAlerts(token) }
+                val schemesDef = async { api.evaluateSchemes(token) }
+                val fullProfileDef = async { backendService.getFullNurseryProfile(token) }
 
                 val metaRes = metaDef.await()
                 val batchesRes = batchesDef.await()
@@ -127,8 +375,18 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                 val listingsRes = listingsDef.await()
                 val plantReqRes = plantReqDef.await()
                 val alertsRes = alertsDef.await()
+                (schemesDef.await() as? ApiResult.Success)?.data?.let {
+                    _schemeEvaluation.value = it
+                }
+                (fullProfileDef.await() as? ApiResult.Success)?.data?.let { fp ->
+                    _fullProfile.value = fp
+                    resolveFileNames(token, fp.documentFileIds + fp.photoFileIds)
+                }
 
                 val meta = (metaRes as? ApiResult.Success)?.data
+                val publicId = meta?.publicId?.takeIf { it.isNotBlank() } ?: _state.value.nurseryPublicId
+                val reviewsRes = if (publicId.isNotBlank()) backendService.listNurseryReviews(publicId) else ApiResult.Success(emptyList())
+                val reviews = (reviewsRes as? ApiResult.Success)?.data ?: _state.value.reviews
                 val lat = meta?.latitude ?: _state.value.latitude
                 val lng = meta?.longitude ?: _state.value.longitude
                 val weather = if (lat != null && lng != null) api.fetchWeather(lat, lng) else null
@@ -136,13 +394,17 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                 val anySuccess = listOf(metaRes, batchesRes, shedsRes, seedsRes, ordersRes, listingsRes)
                     .any { it is ApiResult.Success }
 
-                val batches = (batchesRes as? ApiResult.Success)?.data ?: _state.value.batches
                 val sheds = (shedsRes as? ApiResult.Success)?.data ?: _state.value.sheds
+                val shedNames = sheds.associate { it.id to it.name }
+                val rawBatches = (batchesRes as? ApiResult.Success)?.data ?: _state.value.batches
+                val batches = rawBatches.map { b ->
+                    if (b.shedName.isBlank()) b.copy(shedName = shedNames[b.shedId].orEmpty()) else b
+                }
                 val seeds = (seedsRes as? ApiResult.Success)?.data ?: _state.value.seeds
                 val issues = (issuesRes as? ApiResult.Success)?.data ?: _state.value.issues
                 val orders = (ordersRes as? ApiResult.Success)?.data ?: _state.value.allOrders
                 val listings = (listingsRes as? ApiResult.Success)?.data ?: _state.value.listings
-                val plantReqs = (plantReqRes as? ApiResult.Success)?.data ?: emptyList()
+                val plantReqs = (plantReqRes as? ApiResult.Success)?.data ?: _state.value.plantRequests
                 val alerts = (alertsRes as? ApiResult.Success)?.data ?: _state.value.alerts
 
                 if (anySuccess) {
@@ -150,6 +412,7 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 val base = _state.value.copy(
+                    nurseryPublicId = publicId,
                     nurseryName = meta?.nurseryName ?: _state.value.nurseryName,
                     ownerName = meta?.ownerName ?: _state.value.ownerName,
                     verified = meta?.verified ?: _state.value.verified,
@@ -167,6 +430,7 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                     orders = orders,
                     listings = listings,
                     plantRequests = plantReqs,
+                    reviews = reviews,
                     alerts = alerts,
                     weather = if (lat != null && lng != null) weather ?: _state.value.weather else null,
                 ).copy(
@@ -197,13 +461,388 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
         orderId: String,
         status: String,
         successMsg: String,
+        reason: String = "",
         cashCollected: Boolean = false,
+        onError: (String) -> Unit = {},
+        onDone: () -> Unit = {},
     ) {
         viewModelScope.launch {
-            val token = resolveToken() ?: return@launch
-            when (val res = api.updateOrderStatus(token, orderId, status, cashCollected = cashCollected)) {
+            val token = resolveToken()
+            if (token.isNullOrBlank()) {
+                val msg = "Session expired — please sign in again."
+                _state.value = _state.value.copy(errorMessage = msg)
+                onError(msg)
+                return@launch
+            }
+            _state.value = _state.value.copy(updatingOrderId = orderId)
+            when (val res = api.updateOrderStatus(token, orderId, status, reason = reason, cashCollected = cashCollected)) {
                 is ApiResult.Success -> {
-                    _state.value = _state.value.copy(actionMessage = successMsg)
+                    _state.value = _state.value.copy(updatingOrderId = null, actionMessage = successMsg)
+                    refresh(silent = true)
+                    onDone()
+                }
+                is ApiResult.Error -> {
+                    _state.value = _state.value.copy(updatingOrderId = null, errorMessage = res.message)
+                    onError(res.message)
+                }
+            }
+        }
+    }
+
+    fun updateOrderWithReason(
+        orderId: String,
+        status: String,
+        reason: String,
+        cashCollected: Boolean,
+        successMsg: String,
+        onError: (String) -> Unit = {},
+        onDone: () -> Unit = {},
+    ) = updateOrder(orderId, status, successMsg, reason, cashCollected, onError, onDone)
+
+    fun updateOrderTrackingStage(
+        orderId: String,
+        stage: String,
+        note: String = "",
+        onError: (String) -> Unit = {},
+        onDone: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: run {
+                onError("Session expired — please sign in again.")
+                return@launch
+            }
+            _marketBusy.value = true
+            when (val res = backendService.updateOrderTracking(token, orderId, stage, note)) {
+                is ApiResult.Success -> {
+                    _marketBusy.value = false
+                    _state.value = _state.value.copy(actionMessage = "Order marked ${stage}.")
+                    refresh(silent = true)
+                    onDone()
+                }
+                is ApiResult.Error -> {
+                    _marketBusy.value = false
+                    _state.value = _state.value.copy(errorMessage = res.message)
+                    onError(res.message)
+                }
+            }
+        }
+    }
+
+    suspend fun downloadOrderPdf(orderId: String, isInvoice: Boolean): ApiResult<ByteArray> {
+        val token = resolveToken() ?: return ApiResult.Error("Session expired — please sign in again.")
+        return backendService.downloadOrderPdf(token, orderId, isInvoice)
+    }
+
+    fun updatePlantRequestStatus(
+        requestId: String,
+        status: String?,
+        message: String,
+        photoFileIds: List<String> = emptyList(),
+        onError: (String) -> Unit = {},
+        onDone: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: run {
+                onError("Session expired — please sign in again.")
+                return@launch
+            }
+            _marketBusy.value = true
+            when (val res = backendService.updatePlantRequest(token, requestId, status, message, photoFileIds)) {
+                is ApiResult.Success -> {
+                    _marketBusy.value = false
+                    _state.value = _state.value.copy(actionMessage = "Plant request updated.")
+                    refresh(silent = true)
+                    onDone()
+                }
+                is ApiResult.Error -> {
+                    _marketBusy.value = false
+                    _state.value = _state.value.copy(errorMessage = res.message)
+                    onError(res.message)
+                }
+            }
+        }
+    }
+
+    fun replyToNurseryReview(
+        reviewId: String,
+        reply: String,
+        onError: (String) -> Unit = {},
+        onDone: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: run {
+                onError("Session expired — please sign in again.")
+                return@launch
+            }
+            _marketBusy.value = true
+            when (val res = backendService.replyToReview(token, reviewId, reply)) {
+                is ApiResult.Success -> {
+                    _marketBusy.value = false
+                    _state.value = _state.value.copy(actionMessage = "Public reply posted!")
+                    refresh(silent = true)
+                    onDone()
+                }
+                is ApiResult.Error -> {
+                    _marketBusy.value = false
+                    _state.value = _state.value.copy(errorMessage = res.message)
+                    onError(res.message)
+                }
+            }
+        }
+    }
+
+    fun deleteMarketplaceListing(
+        batchId: String,
+        onError: (String) -> Unit = {},
+        onDone: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: run {
+                onError("Session expired — please sign in again.")
+                return@launch
+            }
+            _marketBusy.value = true
+            when (val res = backendService.deleteListing(token, batchId)) {
+                is ApiResult.Success -> {
+                    _marketBusy.value = false
+                    _state.value = _state.value.copy(actionMessage = "Listing removed.")
+                    refresh(silent = true)
+                    onDone()
+                }
+                is ApiResult.Error -> {
+                    _marketBusy.value = false
+                    _state.value = _state.value.copy(errorMessage = res.message)
+                    onError(res.message)
+                }
+            }
+        }
+    }
+
+    suspend fun loadThreadMessages(isPlantRequest: Boolean, threadId: String): ApiResult<List<ThreadMessageItem>> {
+        val token = resolveToken() ?: return ApiResult.Error("Session expired — please sign in again.")
+        return backendService.listThreadMessages(token, isPlantRequest, threadId)
+    }
+
+    suspend fun sendThreadMessage(
+        isPlantRequest: Boolean,
+        threadId: String,
+        body: String,
+        photoFileIds: List<String> = emptyList(),
+    ): ApiResult<ThreadMessageItem> {
+        val token = resolveToken() ?: return ApiResult.Error("Session expired — please sign in again.")
+        return backendService.sendThreadMessage(token, isPlantRequest, threadId, body, photoFileIds)
+    }
+
+    suspend fun runPlantScan(scanType: String, dataUri: String) =
+        resolveToken()?.let { backendService.runPlantScan(it, scanType, dataUri) }
+            ?: ApiResult.Error("Session expired — please sign in again.")
+
+    suspend fun fetchDemandForecast() =
+        resolveToken()?.let { backendService.getDemandForecast(it) }
+            ?: ApiResult.Error("Session expired — please sign in again.")
+
+    suspend fun loadIrrigationLines(shedId: String) =
+        resolveToken()?.let { backendService.getIrrigationLines(it, shedId) }
+            ?: ApiResult.Error("Session expired — please sign in again.")
+
+    suspend fun saveIrrigationLines(
+        shedId: String,
+        lines: List<com.krishinest_ai.backend.NurseryBackendService.IrrigationLineData>,
+    ) = resolveToken()?.let { backendService.saveIrrigationLines(it, shedId, lines) }
+        ?: ApiResult.Error("Session expired — please sign in again.")
+
+    suspend fun loadManualOrders() =
+        resolveToken()?.let { backendService.listManualOrders(it) }
+            ?: ApiResult.Error("Session expired — please sign in again.")
+
+    suspend fun createManualOrder(batchId: String, customerName: String, quantity: Int, notes: String) =
+        resolveToken()?.let { token ->
+            backendService.createManualOrder(token, batchId, customerName, quantity, notes).also {
+                if (it is ApiResult.Success) refresh(silent = true)
+            }
+        } ?: ApiResult.Error("Session expired — please sign in again.")
+
+    suspend fun fulfillManualOrder(orderId: String) =
+        resolveToken()?.let { token ->
+            backendService.fulfillManualOrder(token, orderId).also {
+                if (it is ApiResult.Success) refresh(silent = true)
+            }
+        } ?: ApiResult.Error("Session expired — please sign in again.")
+
+    suspend fun loadSoilTests() =
+        resolveToken()?.let { backendService.listSoilTests(it) }
+            ?: ApiResult.Error("Session expired — please sign in again.")
+
+    suspend fun saveSoilTest(
+        sampleKind: String,
+        mediaType: String,
+        label: String,
+        shedId: String?,
+        labName: String,
+        ph: Double,
+        ecDsM: Double?,
+        organicCarbonPct: Double?,
+        nitrogenKgHa: Double,
+        phosphorusKgHa: Double,
+        potassiumKgHa: Double,
+        porosityPct: Double?,
+        notes: String,
+    ) = resolveToken()?.let {
+        backendService.saveSoilTest(
+            it, sampleKind, mediaType, label, shedId, labName, ph, ecDsM,
+            organicCarbonPct, nitrogenKgHa, phosphorusKgHa, potassiumKgHa, porosityPct, notes,
+        )
+    } ?: ApiResult.Error("Session expired — please sign in again.")
+
+    suspend fun extractSoilReport(sampleKind: String, mediaType: String, imageDataUri: String) =
+        resolveToken()?.let { backendService.extractSoilReport(it, sampleKind, mediaType, imageDataUri) }
+            ?: ApiResult.Error("Session expired — please sign in again.")
+
+    suspend fun deleteSoilTest(testId: String) =
+        resolveToken()?.let { backendService.deleteSoilTest(it, testId) }
+            ?: ApiResult.Error("Session expired — please sign in again.")
+
+    suspend fun recommendHorticultureCrops(
+        soilTestId: String?,
+        ph: Double?,
+        ecDsM: Double?,
+        season: String,
+        waterSource: String,
+        protectedCultivation: Boolean,
+    ) = resolveToken()?.let {
+        backendService.recommendHorticultureCrops(it, soilTestId, ph, ecDsM, season, waterSource, protectedCultivation)
+    } ?: ApiResult.Error("Session expired — please sign in again.")
+
+    suspend fun calculateFertigation(
+        mode: String,
+        crop: String,
+        stage: String,
+        trayCount: Int,
+        plantsPerTray: Int,
+        soilTestId: String?,
+        ph: Double?,
+        ecDsM: Double?,
+        organicPriority: Boolean,
+    ) = resolveToken()?.let {
+        backendService.calculateFertigation(it, mode, crop, stage, trayCount, plantsPerTray, soilTestId, ph, ecDsM, organicPriority)
+    } ?: ApiResult.Error("Session expired — please sign in again.")
+
+    suspend fun downloadFertigationPdf(
+        mode: String,
+        crop: String,
+        stage: String,
+        trayCount: Int,
+        plantsPerTray: Int,
+        soilTestId: String?,
+        ph: Double?,
+        ecDsM: Double?,
+        organicPriority: Boolean,
+    ) = resolveToken()?.let {
+        backendService.downloadFertigationPdf(it, mode, crop, stage, trayCount, plantsPerTray, soilTestId, ph, ecDsM, organicPriority)
+    } ?: ApiResult.Error("Session expired — please sign in again.")
+
+    suspend fun askAssistant(message: String, language: String): ApiResult<String> {
+        return when (val res = askAssistantFull(message, language, emptyList())) {
+            is ApiResult.Success -> ApiResult.Success(res.data.answer)
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun askAssistantFull(
+        message: String,
+        language: String,
+        history: List<NurseryBackendService.AssistantTurn>,
+    ): ApiResult<NurseryBackendService.AssistantReplyData> {
+        val token = resolveToken()
+            ?: return ApiResult.Error("Please sign in again.", code = "auth_required")
+        return backendService.askAssistant(token, message, language, history)
+    }
+
+    suspend fun prepareAssistantAction(
+        message: String,
+        language: String,
+        history: List<NurseryBackendService.AssistantTurn>,
+    ): ApiResult<NurseryBackendService.PreparedAssistantAction> {
+        val token = resolveToken()
+            ?: return ApiResult.Error("Please sign in again.", code = "auth_required")
+        return backendService.prepareAssistantAction(token, message, language, history)
+    }
+
+    suspend fun executePreparedAssistantAction(
+        actionType: String,
+        payloadJson: String,
+    ): ApiResult<String> {
+        val token = resolveToken()
+            ?: return ApiResult.Error("Please sign in again.", code = "auth_required")
+        val res = backendService.executePreparedAssistantAction(token, actionType, payloadJson)
+        if (res is ApiResult.Success) {
+            _state.value = _state.value.copy(actionMessage = res.data)
+            refresh(silent = true)
+        }
+        return res
+    }
+
+    suspend fun synthesizeAssistantSpeech(text: String, language: String): ApiResult<ByteArray> {
+        val token = resolveToken()
+            ?: return ApiResult.Error("Please sign in again.", code = "auth_required")
+        return backendService.synthesizeAssistantSpeech(token, text, language)
+    }
+
+    suspend fun searchPlaces(query: String): ApiResult<List<NurseryBackendService.PlaceSearchResult>> =
+        backendService.searchPlaces(query)
+
+    suspend fun loadNurseryLayout(): ApiResult<NurseryBackendService.NurseryLayoutData> {
+        val token = resolveToken()
+            ?: return ApiResult.Error("Please sign in again.", code = "auth_required")
+        return backendService.getNurseryLayout(token)
+    }
+
+    suspend fun saveNurseryLayout(
+        layout: NurseryBackendService.NurseryLayoutData,
+    ): ApiResult<NurseryBackendService.NurseryLayoutData> {
+        val token = resolveToken()
+            ?: return ApiResult.Error("Please sign in again.", code = "auth_required")
+        val res = backendService.saveNurseryLayout(token, layout)
+        if (res is ApiResult.Success) {
+            _state.value = _state.value.copy(actionMessage = "Digital twin map saved!")
+        }
+        return res
+    }
+
+    suspend fun fetchOrIssuePassport(batchId: String, issueIfMissing: Boolean): ApiResult<com.krishinest_ai.backend.NurseryBackendService.BatchPassportSummary> {
+        val token = resolveToken()
+            ?: return ApiResult.Error("Please sign in again.", code = "auth_required")
+        return backendService.getOrIssueBatchPassport(token, batchId, issueIfMissing)
+    }
+
+    suspend fun fetchBatchPrediction(batchId: String): ApiResult<String> {
+        val token = resolveToken()
+            ?: return ApiResult.Error("Please sign in again.", code = "auth_required")
+        return backendService.getBatchPredictionSummary(token, batchId)
+    }
+
+    fun createIssue(title: String, owner: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: return@launch
+            when (val res = backendService.createIssue(token, title, owner)) {
+                is ApiResult.Success -> {
+                    _state.value = _state.value.copy(actionMessage = "Issue logged!")
+                    refresh(silent = true)
+                    onDone()
+                }
+                is ApiResult.Error -> {
+                    _state.value = _state.value.copy(errorMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun resolveIssue(issueId: String, title: String, owner: String) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: return@launch
+            when (val res = backendService.resolveIssue(token, issueId, title, owner)) {
+                is ApiResult.Success -> {
+                    _state.value = _state.value.copy(actionMessage = "Issue resolved!")
                     refresh(silent = true)
                 }
                 is ApiResult.Error -> {
@@ -232,14 +871,741 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
 
     fun markAlertRead(alertId: String) {
         viewModelScope.launch {
+            val prev = _state.value.alerts
+            val optimistic = prev.map { if (it.id == alertId) it.copy(read = true) else it }
+            _state.value = _state.value.copy(
+                alerts = optimistic,
+                unreadAlertsCount = optimistic.count { !it.read },
+            )
             val token = resolveToken() ?: return@launch
-            if (api.markAlertRead(token, alertId) is ApiResult.Success) {
-                val updated = _state.value.alerts.map { if (it.id == alertId) it.copy(read = true) else it }
+            if (api.markAlertRead(token, alertId) is ApiResult.Error) {
                 _state.value = _state.value.copy(
-                    alerts = updated,
-                    unreadAlertsCount = updated.count { !it.read },
+                    alerts = prev,
+                    unreadAlertsCount = prev.count { !it.read },
                 )
             }
+        }
+    }
+
+    fun markAllAlertsRead() {
+        viewModelScope.launch {
+            val prev = _state.value.alerts
+            if (prev.none { !it.read }) return@launch
+            val optimistic = prev.map { it.copy(read = true) }
+            _state.value = _state.value.copy(
+                alerts = optimistic,
+                unreadAlertsCount = 0,
+                actionMessage = "All notifications marked as read.",
+            )
+            val token = resolveToken() ?: return@launch
+            when (val res = api.markAllAlertsRead(token)) {
+                is ApiResult.Success -> Unit
+                is ApiResult.Error -> {
+                    // Fallback to individual read calls if connected to an un-updated server instance
+                    if (res.statusCode == 404 || res.statusCode == 405) {
+                        prev.filter { !it.read }.forEach { api.markAlertRead(token, it.id) }
+                    } else {
+                        _state.value = _state.value.copy(
+                            alerts = prev,
+                            unreadAlertsCount = prev.count { !it.read },
+                            errorMessage = res.message,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun deleteAlert(alertId: String) {
+        viewModelScope.launch {
+            val prev = _state.value.alerts
+            val optimistic = prev.filterNot { it.id == alertId }
+            _state.value = _state.value.copy(
+                alerts = optimistic,
+                unreadAlertsCount = optimistic.count { !it.read },
+            )
+            val token = resolveToken() ?: return@launch
+            if (api.deleteAlert(token, alertId) is ApiResult.Error) {
+                // Keep dismissed locally if old backend lacks DELETE route
+            }
+        }
+    }
+
+    fun clearAllAlerts() {
+        viewModelScope.launch {
+            val prev = _state.value.alerts
+            if (prev.isEmpty()) return@launch
+            _state.value = _state.value.copy(
+                alerts = emptyList(),
+                unreadAlertsCount = 0,
+                actionMessage = "All notifications cleared.",
+            )
+            val token = resolveToken() ?: return@launch
+            when (val res = api.clearAllAlerts(token)) {
+                is ApiResult.Success -> Unit
+                is ApiResult.Error -> {
+                    if (res.statusCode != 404 && res.statusCode != 405) {
+                        _state.value = _state.value.copy(
+                            alerts = prev,
+                            unreadAlertsCount = prev.count { !it.read },
+                            errorMessage = res.message,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun createShed(
+        name: String,
+        capacity: Int,
+        structureType: String,
+        sections: List<String>,
+        photoFileIds: List<String> = emptyList(),
+        onError: (String) -> Unit = {},
+        onDone: () -> Unit,
+    ) {
+        if (_spaceSaving.value) return
+        viewModelScope.launch {
+            _spaceSaving.value = true
+            val payload = backendService.buildShedPayload(name, capacity, structureType, sections, photoFileIds)
+            val token = resolveToken()
+            if (token.isNullOrBlank()) {
+                _spaceSaving.value = false
+                val msg = "Session expired — please sign in again."
+                _state.value = _state.value.copy(errorMessage = msg)
+                onError(msg)
+                return@launch
+            }
+            when (val res = backendService.createShed(token, name, capacity, structureType, sections, photoFileIds)) {
+                is ApiResult.Success -> {
+                    _spaceSaving.value = false
+                    _state.value = _state.value.copy(
+                        sheds = (_state.value.sheds + res.data).distinctBy { it.id },
+                        actionMessage = "Growing space created!",
+                    )
+                    refresh(silent = true)
+                    onDone()
+                }
+                is ApiResult.Error -> {
+                    if (res.isNetworkError) {
+                        val tempId = "offline_shed_${System.currentTimeMillis()}"
+                        val cleanSections = sections.map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.ifEmpty { listOf("Section A") }
+                        val offlineShed = NurseryShed(
+                            id = tempId,
+                            name = name.trim(),
+                            structureType = structureType,
+                            capacity = capacity.coerceAtLeast(1),
+                            occupied = 0,
+                            sections = cleanSections,
+                            isSample = false,
+                            photoFileIds = photoFileIds,
+                        )
+                        val nextQueue = cache.loadQueue() + QueuedMutation(
+                            id = "q_${System.currentTimeMillis()}",
+                            kind = "create_shed",
+                            targetId = tempId,
+                            payloadJson = payload.toString(),
+                            createdAtMillis = System.currentTimeMillis(),
+                        )
+                        cache.saveQueue(nextQueue)
+                        _spaceSaving.value = false
+                        _state.value = _state.value.copy(
+                            sheds = _state.value.sheds + offlineShed,
+                            queuedCount = nextQueue.size,
+                            actionMessage = "Saved offline — will sync automatically.",
+                        )
+                        onDone()
+                    } else {
+                        _spaceSaving.value = false
+                        _state.value = _state.value.copy(errorMessage = res.message)
+                        onError(res.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun updateShed(
+        shedId: String,
+        name: String,
+        capacity: Int,
+        structureType: String,
+        sections: List<String>,
+        photoFileIds: List<String>,
+        onError: (String) -> Unit = {},
+        onDone: () -> Unit,
+    ) {
+        if (_spaceSaving.value) return
+        viewModelScope.launch {
+            _spaceSaving.value = true
+            val payload = backendService.buildShedPayload(name, capacity, structureType, sections, photoFileIds)
+            if (shedId.startsWith("offline_shed_")) {
+                val existingQueue = cache.loadQueue()
+                val nextQueue = existingQueue.map { q ->
+                    if (q.kind == "create_shed" && q.targetId == shedId) {
+                        q.copy(payloadJson = payload.toString())
+                    } else q
+                }
+                cache.saveQueue(nextQueue)
+                val updatedSheds = _state.value.sheds.map { s ->
+                    if (s.id == shedId) {
+                        s.copy(
+                            name = name.trim(),
+                            capacity = capacity.coerceAtLeast(1),
+                            structureType = structureType,
+                            sections = sections.map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() },
+                            photoFileIds = photoFileIds,
+                        )
+                    } else s
+                }
+                _spaceSaving.value = false
+                _state.value = _state.value.copy(sheds = updatedSheds, actionMessage = "Updated offline space.")
+                onDone()
+                return@launch
+            }
+            val token = resolveToken()
+            if (token.isNullOrBlank()) {
+                _spaceSaving.value = false
+                val msg = "Session expired — please sign in again."
+                _state.value = _state.value.copy(errorMessage = msg)
+                onError(msg)
+                return@launch
+            }
+            when (val res = backendService.updateShed(token, shedId, name, capacity, structureType, sections, photoFileIds)) {
+                is ApiResult.Success -> {
+                    val updatedSheds = _state.value.sheds.map { if (it.id == shedId) res.data else it }
+                    _spaceSaving.value = false
+                    _state.value = _state.value.copy(
+                        sheds = updatedSheds,
+                        actionMessage = "Growing space updated!",
+                    )
+                    refresh(silent = true)
+                    onDone()
+                }
+                is ApiResult.Error -> {
+                    if (res.isNetworkError) {
+                        val nextQueue = cache.loadQueue() + QueuedMutation(
+                            id = "q_${System.currentTimeMillis()}",
+                            kind = "update_shed",
+                            targetId = shedId,
+                            payloadJson = payload.toString(),
+                            createdAtMillis = System.currentTimeMillis(),
+                        )
+                        cache.saveQueue(nextQueue)
+                        val updatedSheds = _state.value.sheds.map { s ->
+                            if (s.id == shedId) {
+                                s.copy(
+                                    name = name.trim(),
+                                    capacity = capacity.coerceAtLeast(1),
+                                    structureType = structureType,
+                                    sections = sections.map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() },
+                                    photoFileIds = photoFileIds,
+                                )
+                            } else s
+                        }
+                        _spaceSaving.value = false
+                        _state.value = _state.value.copy(
+                            sheds = updatedSheds,
+                            queuedCount = nextQueue.size,
+                            actionMessage = "Saved offline — will sync automatically.",
+                        )
+                        onDone()
+                    } else {
+                        _spaceSaving.value = false
+                        _state.value = _state.value.copy(errorMessage = res.message)
+                        onError(res.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun deleteShed(
+        shedId: String,
+        deleteBatches: Boolean,
+        expectedBatchIds: List<String>,
+        onError: (String) -> Unit = {},
+        onDone: () -> Unit,
+    ) {
+        if (_spaceSaving.value) return
+        viewModelScope.launch {
+            _spaceSaving.value = true
+            val token = resolveToken()
+            if (token.isNullOrBlank()) {
+                _spaceSaving.value = false
+                val msg = "Session expired — please sign in again."
+                _state.value = _state.value.copy(errorMessage = msg)
+                onError(msg)
+                return@launch
+            }
+            when (val res = backendService.deleteShed(token, shedId, deleteBatches, expectedBatchIds)) {
+                is ApiResult.Success -> {
+                    _spaceSaving.value = false
+                    _state.value = _state.value.copy(
+                        sheds = _state.value.sheds.filterNot { it.id == shedId },
+                        actionMessage = "Growing space deleted.",
+                    )
+                    refresh(silent = true)
+                    onDone()
+                }
+                is ApiResult.Error -> {
+                    _spaceSaving.value = false
+                    _state.value = _state.value.copy(errorMessage = res.message)
+                    onError(res.message)
+                }
+            }
+        }
+    }
+
+    fun bulkDeleteSheds(
+        targets: List<NurseryShed>,
+        allBatches: List<NurseryBatch>,
+        deleteBatchesToo: Boolean,
+    ) {
+        if (_spaceSaving.value || targets.isEmpty()) return
+        viewModelScope.launch {
+            _spaceSaving.value = true
+            val token = resolveToken()
+            if (token.isNullOrBlank()) {
+                _spaceSaving.value = false
+                _state.value = _state.value.copy(errorMessage = "Session expired — please sign in again.")
+                return@launch
+            }
+            var deleted = 0
+            var skippedWithBatches = 0
+            var lastErr: String? = null
+            for (shed in targets) {
+                val bIds = allBatches.filter { !it.isSample && it.shedId == shed.id }.map { it.id }
+                if (bIds.isNotEmpty() && !deleteBatchesToo) {
+                    skippedWithBatches++
+                    continue
+                }
+                when (val res = backendService.deleteShed(token, shed.id, bIds.isNotEmpty(), bIds)) {
+                    is ApiResult.Success -> deleted++
+                    is ApiResult.Error -> lastErr = res.message
+                }
+            }
+            _spaceSaving.value = false
+            val summary = buildString {
+                if (deleted > 0) append("Deleted $deleted space${if (deleted > 1) "s" else ""}.")
+                if (skippedWithBatches > 0) {
+                    if (isNotEmpty()) append(" ")
+                    append("Skipped $skippedWithBatches space${if (skippedWithBatches > 1) "s" else ""} with batches.")
+                }
+                if (deleted == 0 && skippedWithBatches == 0 && lastErr != null) append(lastErr)
+            }.ifBlank { lastErr ?: "No spaces deleted." }
+            _state.value = _state.value.copy(
+                actionMessage = if (deleted > 0) summary else null,
+                errorMessage = if (deleted == 0 || lastErr != null) (lastErr ?: summary) else null,
+            )
+            refresh(silent = true)
+        }
+    }
+
+    fun saveBatchFull(
+        existingId: String?,
+        batchName: String,
+        crop: String,
+        variety: String,
+        sowingDate: String,
+        plantingDate: String?,
+        expectedReadyDate: String?,
+        seasonalSuitability: String,
+        seedQty: Int,
+        germinated: Int,
+        plantCount: Int,
+        trayCount: Int?,
+        plantsPerTray: Int?,
+        stage: String,
+        shedId: String,
+        section: String,
+        status: String,
+        seedLotId: String?,
+        photoFileIds: List<String>,
+        notes: String,
+        revision: Int?,
+        onConflict409: () -> Unit,
+        onDone: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            val payload = backendService.buildBatchPayload(
+                batchName = batchName,
+                crop = crop,
+                variety = variety,
+                sowingDate = sowingDate,
+                plantingDate = plantingDate,
+                expectedReadyDate = expectedReadyDate,
+                seasonalSuitability = seasonalSuitability,
+                seedQty = seedQty,
+                germinated = germinated,
+                plantCount = plantCount,
+                trayCount = trayCount,
+                plantsPerTray = plantsPerTray,
+                stage = stage,
+                shedId = shedId,
+                section = section,
+                status = status,
+                seedLotId = seedLotId,
+                photoFileIds = photoFileIds,
+                notes = notes,
+                revision = if (existingId.isNullOrBlank()) null else revision,
+            )
+
+            if (!_state.value.isOnline) {
+                val kind = if (existingId.isNullOrBlank()) "create_batch" else "update_batch"
+                cache.enqueueMutation(
+                    QueuedMutation(
+                        id = java.util.UUID.randomUUID().toString(),
+                        kind = kind,
+                        targetId = existingId.orEmpty(),
+                        payloadJson = payload.toString(),
+                        createdAtMillis = System.currentTimeMillis(),
+                    ),
+                )
+                _state.value = _state.value.copy(
+                    queuedCount = cache.loadQueue().size,
+                    actionMessage = "Saved offline, will sync",
+                )
+                onDone()
+                return@launch
+            }
+
+            val token = resolveToken() ?: return@launch
+            when (val res = backendService.saveBatchRaw(token, existingId, payload)) {
+                is ApiResult.Success -> {
+                    _state.value = _state.value.copy(
+                        actionMessage = if (existingId.isNullOrBlank()) "Batch created!" else "Batch updated!",
+                    )
+                    refresh(silent = true)
+                    onDone()
+                }
+                is ApiResult.Error -> {
+                    if (res.statusCode == 409) {
+                        onConflict409()
+                    } else if (res.isNetworkError) {
+                        val kind = if (existingId.isNullOrBlank()) "create_batch" else "update_batch"
+                        cache.enqueueMutation(
+                            QueuedMutation(
+                                id = java.util.UUID.randomUUID().toString(),
+                                kind = kind,
+                                targetId = existingId.orEmpty(),
+                                payloadJson = payload.toString(),
+                                createdAtMillis = System.currentTimeMillis(),
+                            ),
+                        )
+                        _state.value = _state.value.copy(
+                            queuedCount = cache.loadQueue().size,
+                            actionMessage = "Saved offline, will sync",
+                        )
+                        onDone()
+                    } else {
+                        _state.value = _state.value.copy(errorMessage = res.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun deleteBatch(batchId: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: return@launch
+            when (val res = backendService.deleteBatch(token, batchId)) {
+                is ApiResult.Success -> {
+                    _state.value = _state.value.copy(actionMessage = "Batch deleted.")
+                    refresh(silent = true)
+                    onDone()
+                }
+                is ApiResult.Error -> _state.value = _state.value.copy(errorMessage = res.message)
+            }
+        }
+    }
+
+    fun updateBatchStageOrStatus(
+        batch: NurseryBatch,
+        newStage: String = batch.growthStage,
+        newStatus: String = batch.status,
+        noteAppend: String = "",
+        onConflict409: () -> Unit = {},
+        onDone: () -> Unit = {},
+    ) {
+        val mergedNotes = listOf(batch.notes, noteAppend).filter { it.isNotBlank() }.joinToString("\n")
+        saveBatchFull(
+            existingId = batch.id,
+            batchName = batch.batchName,
+            crop = batch.crop,
+            variety = batch.variety,
+            sowingDate = batch.sowingDate ?: LocalDate.now().toString(),
+            plantingDate = batch.plantingDate,
+            expectedReadyDate = batch.expectedReadyDate,
+            seasonalSuitability = batch.seasonalSuitability,
+            seedQty = batch.seedQuantity.coerceAtLeast(1),
+            germinated = batch.germinatedCount,
+            plantCount = batch.plantCount,
+            trayCount = batch.trayCount,
+            plantsPerTray = batch.plantsPerTray,
+            stage = newStage,
+            shedId = batch.shedId,
+            section = batch.section,
+            status = newStatus,
+            seedLotId = batch.seedLotId,
+            photoFileIds = batch.photoFileIds,
+            notes = mergedNotes,
+            revision = batch.revision,
+            onConflict409 = onConflict409,
+            onDone = onDone,
+        )
+    }
+
+    suspend fun loadBatchHistory(batchId: String): ApiResult<List<BatchHistoryEntry>> {
+        val token = resolveToken() ?: return ApiResult.Error("Sign in required.")
+        return backendService.getBatchHistory(token, batchId)
+    }
+
+    suspend fun loadBatchQuality(batchId: String): ApiResult<List<QualityAssessmentItem>> {
+        val token = resolveToken() ?: return ApiResult.Error("Sign in required.")
+        return backendService.listQualityAssessments(token, batchId)
+    }
+
+    suspend fun revokeBatchPassport(batchId: String): ApiResult<Unit> {
+        val token = resolveToken() ?: return ApiResult.Error("Sign in required.")
+        return backendService.revokeBatchPassport(token, batchId)
+    }
+
+    suspend fun estimateGermination(
+        crop: String,
+        variety: String,
+        seedLotId: String?,
+        seedQuantity: Int,
+        seasonal: String,
+    ): ApiResult<String> {
+        val token = resolveToken() ?: return ApiResult.Error("Sign in required.")
+        return backendService.estimateGermination(token, crop, variety, seedLotId, seedQuantity, seasonal)
+    }
+
+    fun saveMarketplaceListing(
+        batchId: String,
+        pricePerPlant: Double,
+        pricePerTray: Double?,
+        minimumPlants: Int,
+        contact: String,
+        published: Boolean,
+        onError: (String) -> Unit = {},
+        onDone: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: run {
+                onError("Session expired — please sign in again.")
+                return@launch
+            }
+            _marketBusy.value = true
+            when (
+                val res = backendService.saveListing(
+                    token, batchId, pricePerPlant, pricePerTray, minimumPlants, contact, published,
+                )
+            ) {
+                is ApiResult.Success -> {
+                    _marketBusy.value = false
+                    _state.value = _state.value.copy(actionMessage = "Marketplace listing saved!")
+                    refresh(silent = true)
+                    onDone()
+                }
+                is ApiResult.Error -> {
+                    _marketBusy.value = false
+                    _state.value = _state.value.copy(errorMessage = res.message)
+                    onError(res.message)
+                }
+            }
+        }
+    }
+
+    fun uploadVerificationDocument(
+        docName: String,
+        fileName: String,
+        contentType: String,
+        bytes: ByteArray,
+    ) {
+        viewModelScope.launch {
+            _uploadError.value = null
+            val token = resolveToken() ?: run {
+                val msg = "Session expired — please sign in again."
+                _uploadError.value = msg
+                _state.value = _state.value.copy(errorMessage = msg)
+                return@launch
+            }
+            _profileSaving.value = true
+            val ext = fileName.substringAfterLast('.', "").lowercase()
+                .takeIf { it in setOf("pdf", "jpg", "jpeg", "png", "webp") }
+                ?: when {
+                    contentType.contains("png", ignoreCase = true) -> "png"
+                    contentType.contains("webp", ignoreCase = true) -> "webp"
+                    contentType.contains("jpeg", ignoreCase = true) || contentType.contains("jpg", ignoreCase = true) -> "jpg"
+                    else -> "pdf"
+                }
+            val cleanBase = docName.trim().ifBlank { fileName.substringBeforeLast('.') }
+                .replace(Regex("[^A-Za-z0-9._ -]"), "_")
+                .replace(" ", "_")
+                .trim('_')
+                .ifBlank { "Verification_Doc" }
+            val uploadFileName = "$cleanBase.$ext"
+
+            when (val up = backendService.uploadFileDetailed(token, "agriculture-documents", uploadFileName, contentType, bytes)) {
+                is ApiResult.Success -> {
+                    val uploaded = up.data
+                    val fp = _fullProfile.value
+                        ?: (backendService.getFullNurseryProfile(token) as? ApiResult.Success)?.data
+                    if (fp != null) {
+                        val nextDocs = (fp.documentFileIds + uploaded.fileId).distinct().take(5)
+                        when (val patchRes = backendService.updateFullNurseryProfile(token, fp.copy(documentFileIds = nextDocs))) {
+                            is ApiResult.Success -> {
+                                _fullProfile.value = patchRes.data
+                                _documentNames.value = _documentNames.value + (
+                                    uploaded.fileId to (docName.trim().ifBlank { uploaded.displayFileName })
+                                )
+                                _state.value = _state.value.copy(
+                                    actionMessage = "${docName.trim().ifBlank { "Document" }} uploaded to Supabase!",
+                                    verified = patchRes.data.verified,
+                                    verificationStatus = patchRes.data.verificationStatus,
+                                )
+                                refresh(silent = true)
+                            }
+                            is ApiResult.Error -> {
+                                _uploadError.value = patchRes.message
+                                _state.value = _state.value.copy(errorMessage = patchRes.message)
+                            }
+                        }
+                    } else {
+                        val msg = "Complete your nursery profile details first before attaching documents."
+                        _uploadError.value = msg
+                        _state.value = _state.value.copy(errorMessage = msg)
+                    }
+                    _profileSaving.value = false
+                }
+                is ApiResult.Error -> {
+                    _profileSaving.value = false
+                    _uploadError.value = up.message
+                    _state.value = _state.value.copy(errorMessage = up.message)
+                }
+            }
+        }
+    }
+
+    fun removeVerificationDocument(docId: String) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: return@launch
+            val fp = _fullProfile.value
+                ?: (backendService.getFullNurseryProfile(token) as? ApiResult.Success)?.data
+                ?: return@launch
+            _profileSaving.value = true
+            val nextDocs = fp.documentFileIds.filterNot { it == docId }
+            when (val patchRes = backendService.updateFullNurseryProfile(token, fp.copy(documentFileIds = nextDocs))) {
+                is ApiResult.Success -> {
+                    _fullProfile.value = patchRes.data
+                    backendService.deleteFile(token, docId) // best-effort cleanup in Supabase
+                    _state.value = _state.value.copy(
+                        actionMessage = "Document removed from verification list.",
+                        verified = patchRes.data.verified,
+                        verificationStatus = patchRes.data.verificationStatus,
+                    )
+                    refresh(silent = true)
+                }
+                is ApiResult.Error -> _state.value = _state.value.copy(errorMessage = patchRes.message)
+            }
+            _profileSaving.value = false
+        }
+    }
+
+    fun uploadNurseryPhoto(
+        fileName: String,
+        contentType: String,
+        bytes: ByteArray,
+    ) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: return@launch
+            _profileSaving.value = true
+            when (val up = backendService.uploadFileDetailed(token, "nursery-images", fileName, contentType, bytes)) {
+                is ApiResult.Success -> {
+                    val uploaded = up.data
+                    val fp = _fullProfile.value
+                        ?: (backendService.getFullNurseryProfile(token) as? ApiResult.Success)?.data
+                    if (fp != null) {
+                        val nextPhotos = (fp.photoFileIds + uploaded.fileId).distinct().take(5)
+                        when (val patchRes = backendService.updateFullNurseryProfile(token, fp.copy(photoFileIds = nextPhotos))) {
+                            is ApiResult.Success -> {
+                                _fullProfile.value = patchRes.data
+                                _documentNames.value = _documentNames.value + (uploaded.fileId to uploaded.displayFileName)
+                                _state.value = _state.value.copy(actionMessage = "Nursery photo uploaded to Supabase!")
+                            }
+                            is ApiResult.Error -> _state.value = _state.value.copy(errorMessage = patchRes.message)
+                        }
+                    } else {
+                        _state.value = _state.value.copy(errorMessage = "Load nursery profile before attaching photos.")
+                    }
+                    _profileSaving.value = false
+                }
+                is ApiResult.Error -> {
+                    _profileSaving.value = false
+                    _state.value = _state.value.copy(errorMessage = up.message)
+                }
+            }
+        }
+    }
+
+    fun removeNurseryPhoto(photoId: String) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: return@launch
+            val fp = _fullProfile.value
+                ?: (backendService.getFullNurseryProfile(token) as? ApiResult.Success)?.data
+                ?: return@launch
+            _profileSaving.value = true
+            val nextPhotos = fp.photoFileIds.filterNot { it == photoId }
+            when (val patchRes = backendService.updateFullNurseryProfile(token, fp.copy(photoFileIds = nextPhotos))) {
+                is ApiResult.Success -> {
+                    _fullProfile.value = patchRes.data
+                    backendService.deleteFile(token, photoId)
+                    _state.value = _state.value.copy(actionMessage = "Nursery photo removed.")
+                }
+                is ApiResult.Error -> _state.value = _state.value.copy(errorMessage = patchRes.message)
+            }
+            _profileSaving.value = false
+        }
+    }
+
+    suspend fun uploadSpaceOrBatchPhoto(
+        fileName: String,
+        contentType: String,
+        bytes: ByteArray,
+    ): ApiResult<String> {
+        val token = resolveToken() ?: return ApiResult.Error("Sign in required.")
+        return backendService.uploadFile(token, "nursery-images", fileName, contentType, bytes)
+    }
+
+    private suspend fun flushOfflineQueue(token: String) {
+        val queue = cache.loadQueue()
+        if (queue.isEmpty()) return
+        val remaining = mutableListOf<QueuedMutation>()
+        var syncedCount = 0
+        for (item in queue) {
+            val json = runCatching { org.json.JSONObject(item.payloadJson) }.getOrNull() ?: continue
+            val res = when (item.kind) {
+                "create_batch" -> backendService.saveBatchRaw(token, null, json)
+                "update_batch" -> backendService.saveBatchRaw(token, item.targetId, json)
+                "create_shed" -> backendService.saveShedRaw(token, null, json)
+                "update_shed" -> backendService.saveShedRaw(token, item.targetId, json)
+                else -> ApiResult.Success(Unit)
+            }
+            if (res is ApiResult.Success) {
+                syncedCount++
+            } else if (res is ApiResult.Error && res.isNetworkError) {
+                remaining.add(item)
+            }
+        }
+        cache.saveQueue(remaining)
+        if (syncedCount > 0) {
+            _state.value = _state.value.copy(
+                queuedCount = remaining.size,
+                actionMessage = "Synced $syncedCount offline edit${if (syncedCount > 1) "s" else ""}.",
+            )
         }
     }
 
@@ -256,15 +1622,18 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
     ) {
         viewModelScope.launch {
             val token = resolveToken() ?: return@launch
+            val safeSeeds = seedQty.coerceAtLeast(1)
+            val safePlants = plantCount.coerceIn(0, safeSeeds)
+            val safeGerminated = safePlants.coerceAtLeast(0).coerceAtMost(safeSeeds)
             when (
                 val res = api.createBatch(
                     token = token,
                     crop = crop,
                     variety = variety,
                     sowingDate = sowingDate,
-                    seedQty = seedQty,
-                    germinated = maxOf(plantCount, seedQty.coerceAtMost(plantCount)),
-                    plantCount = plantCount,
+                    seedQty = safeSeeds,
+                    germinated = safeGerminated,
+                    plantCount = safePlants,
                     stage = stage,
                     shedId = shedId,
                     section = section,
@@ -320,6 +1689,7 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
         orders: List<MarketplaceOrder>,
         listings: List<MyListing>,
         plantRequests: List<PlantRequestItem>,
+        reviews: List<NurseryReviewItem> = current.reviews,
         alerts: List<AlertItem>,
         weather: WeatherSummary?,
     ): NurseryHomeState {
@@ -439,6 +1809,7 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
             weather = weather,
             plantsInStock = plantsInStock,
             newOrdersCount = requestedOrders.size,
+            newPlantRequestsCount = plantRequests.count { it.status == "requested" },
             activeBatchesCount = activeBatches.size,
             lowStockCount = lowStockLots.size,
             unreadAlertsCount = alerts.count { !it.read },
@@ -451,8 +1822,11 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
             seeds = seeds,
             issues = issues,
             listings = listings,
+            plantRequests = plantRequests,
+            reviews = reviews,
             alerts = alerts,
             messages = messages,
+            queuedCount = cache.loadQueue().size,
         )
     }
 }

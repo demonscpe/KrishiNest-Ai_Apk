@@ -14,6 +14,16 @@ data class NurseryBatch(
     val isSample: Boolean,
     val expectedReadyDate: String?, // YYYY-MM-DD
     val sowingDate: String?,
+    val plantingDate: String? = null,
+    val seasonalSuitability: String = "",
+    val seedQuantity: Int = plantCount,
+    val germinatedCount: Int = plantCount,
+    val trayCount: Int? = null,
+    val plantsPerTray: Int? = null,
+    val seedLotId: String? = null,
+    val notes: String = "",
+    val revision: Int = 1,
+    val photoFileIds: List<String> = emptyList(),
 )
 
 data class NurseryShed(
@@ -24,6 +34,33 @@ data class NurseryShed(
     val occupied: Int,
     val sections: List<String>,
     val isSample: Boolean,
+    val photoFileIds: List<String> = emptyList(),
+)
+
+data class BatchHistoryEntry(
+    val id: String,
+    val changedAt: String,
+    val summary: String,
+    val actorUid: String = "",
+    val plantCount: Int = 0,
+    val germinatedCount: Int = 0,
+    val stage: String = "",
+)
+
+data class QualityAssessmentItem(
+    val id: String,
+    val grade: String,
+    val score: Double,
+    val summary: String,
+    val createdAt: String,
+)
+
+data class QueuedMutation(
+    val id: String,
+    val kind: String, // create_batch | update_batch | create_shed | update_shed
+    val targetId: String,
+    val payloadJson: String,
+    val createdAtMillis: Long,
 )
 
 data class SeedLot(
@@ -62,6 +99,27 @@ data class MarketplaceOrder(
     val paymentOption: String,
     val nurseryUnread: Int,
     val createdAt: String,
+    val batchId: String = "",
+    val listingId: String = "",
+    val plants: Int = quantity,
+    val unitPrice: Double = 0.0,
+    val address: String = "",
+    val notes: String = "",
+    val paymentStatus: String = if (paymentOption == "online") "unpaid" else "pay_at_nursery",
+    val paymentMethod: String = "",
+    val paymentReference: String = "",
+    val paidAt: String = "",
+    val refundedAt: String = "",
+    val refundReference: String = "",
+    val refundReason: String = "",
+    val fulfilmentStage: String = status,
+    val fulfilmentTimestamps: Map<String, String> = emptyMap(),
+    val trackingNote: String = "",
+    val rejectionReason: String = "",
+    val cancellationReason: String = "",
+    val invoiceNumber: String = "",
+    val nurseryContact: String = "",
+    val updatedAt: String = createdAt,
 )
 
 data class MyListing(
@@ -73,6 +131,29 @@ data class MyListing(
     val plantCount: Int,
     val published: Boolean,
     val computedStatus: String, // published | hidden | out_of_stock | batch_closed
+    val section: String = "",
+    val space: String = "",
+    val plantsPerTray: Int? = null,
+    val growthStage: String = "",
+    val expectedReadyDate: String? = null,
+    val batchStatus: String = "active",
+    val pricePerTray: Double? = null,
+    val minimumPlants: Int = 1,
+    val contact: String = "",
+    val openOrders: Int = 0,
+    val deliveredOrders: Int = 0,
+    val averageRating: Double? = null,
+    val reviewCount: Int = 0,
+    val createdAt: String = "",
+    val updatedAt: String = "",
+)
+
+data class PlantRequestProgressUpdate(
+    val status: String,
+    val message: String,
+    val photoFileIds: List<String> = emptyList(),
+    val actorRole: String = "nursery",
+    val createdAt: String = "",
 )
 
 data class PlantRequestItem(
@@ -82,6 +163,34 @@ data class PlantRequestItem(
     val quantity: Int,
     val nurseryUnread: Int,
     val status: String,
+    val variety: String = "",
+    val neededWithinDays: Int = 30,
+    val notes: String = "",
+    val updates: List<PlantRequestProgressUpdate> = emptyList(),
+    val createdAt: String = "",
+    val updatedAt: String = "",
+)
+
+data class NurseryReviewItem(
+    val id: String,
+    val orderId: String,
+    val listingId: String,
+    val reviewerName: String,
+    val crop: String,
+    val rating: Int,
+    val comment: String,
+    val reply: String? = null,
+    val repliedAt: String? = null,
+    val createdAt: String = "",
+)
+
+data class ThreadMessageItem(
+    val id: String,
+    val senderRole: String,
+    val senderLabel: String,
+    val body: String,
+    val photoFileIds: List<String> = emptyList(),
+    val createdAt: String = "",
 )
 
 data class AlertItem(
@@ -90,6 +199,7 @@ data class AlertItem(
     val body: String,
     val read: Boolean,
     val createdAt: String,
+    val type: String = "",
 )
 
 data class WeatherSummary(
@@ -140,18 +250,24 @@ data class NurseryHomeState(
     val weather: WeatherSummary? = null,
     val plantsInStock: Int = 0,
     val newOrdersCount: Int = 0,
+    val newPlantRequestsCount: Int = 0,
     val activeBatchesCount: Int = 0,
     val lowStockCount: Int = 0,
     val unreadAlertsCount: Int = 0,
     val attentionItems: List<AttentionItem> = emptyList(),
     val todaysOrders: List<MarketplaceOrder> = emptyList(),
     val allOrders: List<MarketplaceOrder> = emptyList(),
+    val updatingOrderId: String? = null,
     val sheds: List<NurseryShed> = emptyList(),
     val batches: List<NurseryBatch> = emptyList(),
     val readySoon: List<ReadySoonItem> = emptyList(),
     val seeds: List<SeedLot> = emptyList(),
     val issues: List<NurseryIssue> = emptyList(),
     val listings: List<MyListing> = emptyList(),
+    val plantRequests: List<PlantRequestItem> = emptyList(),
+    val reviews: List<NurseryReviewItem> = emptyList(),
+    val nurseryPublicId: String = "",
     val alerts: List<AlertItem> = emptyList(),
     val messages: List<MessagePreview> = emptyList(),
+    val queuedCount: Int = 0,
 )

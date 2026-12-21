@@ -43,7 +43,17 @@ class NurseryCacheStore(context: Context) {
                             .put("status", b.status)
                             .put("isSample", b.isSample)
                             .put("expectedReadyDate", b.expectedReadyDate ?: "")
-                            .put("sowingDate", b.sowingDate ?: ""),
+                            .put("sowingDate", b.sowingDate ?: "")
+                            .put("plantingDate", b.plantingDate ?: "")
+                            .put("seasonalSuitability", b.seasonalSuitability)
+                            .put("seedQuantity", b.seedQuantity)
+                            .put("germinatedCount", b.germinatedCount)
+                            .put("trayCount", b.trayCount ?: -1)
+                            .put("plantsPerTray", b.plantsPerTray ?: -1)
+                            .put("seedLotId", b.seedLotId ?: "")
+                            .put("notes", b.notes)
+                            .put("revision", b.revision)
+                            .put("photoFileIds", JSONArray(b.photoFileIds)),
                     )
                 }
             })
@@ -57,7 +67,8 @@ class NurseryCacheStore(context: Context) {
                             .put("capacity", s.capacity)
                             .put("occupied", s.occupied)
                             .put("sections", JSONArray(s.sections))
-                            .put("isSample", s.isSample),
+                            .put("isSample", s.isSample)
+                            .put("photoFileIds", JSONArray(s.photoFileIds)),
                     )
                 }
             })
@@ -135,6 +146,9 @@ class NurseryCacheStore(context: Context) {
         val batchesArr = obj.optJSONArray("batches") ?: JSONArray()
         val batches = List(batchesArr.length()) { i ->
             val b = batchesArr.getJSONObject(i)
+            val trayC = b.optInt("trayCount", -1).takeIf { it > 0 }
+            val perTray = b.optInt("plantsPerTray", -1).takeIf { it > 0 }
+            val photos = b.optJSONArray("photoFileIds") ?: JSONArray()
             NurseryBatch(
                 id = b.optString("id"),
                 batchName = b.optString("batchName"),
@@ -149,12 +163,23 @@ class NurseryCacheStore(context: Context) {
                 isSample = b.optBoolean("isSample"),
                 expectedReadyDate = b.optString("expectedReadyDate").ifBlank { null },
                 sowingDate = b.optString("sowingDate").ifBlank { null },
+                plantingDate = b.optString("plantingDate").ifBlank { null },
+                seasonalSuitability = b.optString("seasonalSuitability"),
+                seedQuantity = b.optInt("seedQuantity", b.optInt("plantCount")),
+                germinatedCount = b.optInt("germinatedCount", b.optInt("plantCount")),
+                trayCount = trayC,
+                plantsPerTray = perTray,
+                seedLotId = b.optString("seedLotId").ifBlank { null },
+                notes = b.optString("notes"),
+                revision = b.optInt("revision", 1),
+                photoFileIds = List(photos.length()) { j -> photos.optString(j) },
             )
         }
         val shedsArr = obj.optJSONArray("sheds") ?: JSONArray()
         val sheds = List(shedsArr.length()) { i ->
             val s = shedsArr.getJSONObject(i)
             val secs = s.optJSONArray("sections") ?: JSONArray()
+            val photos = s.optJSONArray("photoFileIds") ?: JSONArray()
             NurseryShed(
                 id = s.optString("id"),
                 name = s.optString("name"),
@@ -163,6 +188,7 @@ class NurseryCacheStore(context: Context) {
                 occupied = s.optInt("occupied"),
                 sections = List(secs.length()) { j -> secs.optString(j) },
                 isSample = s.optBoolean("isSample"),
+                photoFileIds = List(photos.length()) { j -> photos.optString(j) },
             )
         }
         val seedsArr = obj.optJSONArray("seeds") ?: JSONArray()
@@ -217,6 +243,43 @@ class NurseryCacheStore(context: Context) {
         CachedData(batches, sheds, seeds, orders, listings, lastSyncedAtMillis)
     }.getOrNull()
 
+    fun enqueueMutation(mutation: QueuedMutation) {
+        val current = loadQueue().toMutableList()
+        current.add(mutation)
+        saveQueue(current)
+    }
+
+    fun loadQueue(): List<QueuedMutation> = runCatching {
+        val raw = prefs.getString(KEY_QUEUE, null) ?: return emptyList()
+        val arr = JSONArray(raw)
+        List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            QueuedMutation(
+                id = o.optString("id"),
+                kind = o.optString("kind"),
+                targetId = o.optString("targetId"),
+                payloadJson = o.optString("payloadJson"),
+                createdAtMillis = o.optLong("createdAtMillis"),
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    fun saveQueue(items: List<QueuedMutation>) {
+        val arr = JSONArray().apply {
+            items.forEach { m ->
+                put(
+                    JSONObject()
+                        .put("id", m.id)
+                        .put("kind", m.kind)
+                        .put("targetId", m.targetId)
+                        .put("payloadJson", m.payloadJson)
+                        .put("createdAtMillis", m.createdAtMillis),
+                )
+            }
+        }
+        prefs.edit().putString(KEY_QUEUE, arr.toString()).apply()
+    }
+
     fun clear() {
         prefs.edit().clear().apply()
     }
@@ -225,5 +288,6 @@ class NurseryCacheStore(context: Context) {
         private const val PREFS_NAME = "krishinest_nursery_cache"
         private const val KEY_SNAPSHOT = "snapshot_json"
         private const val KEY_LAST_SYNCED = "last_synced_ms"
+        private const val KEY_QUEUE = "offline_queue_json"
     }
 }

@@ -24,12 +24,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Grass
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Grass
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
@@ -59,19 +59,19 @@ enum class NurseryTab(
 ) {
     HOME("home", "Home", Icons.Filled.Home, Icons.Outlined.Home),
     BATCHES("batches", "Batches", Icons.Filled.Grass, Icons.Outlined.Grass),
-    ORDERS("orders", "Orders", Icons.AutoMirrored.Filled.ReceiptLong, Icons.AutoMirrored.Outlined.ReceiptLong),
-    LISTINGS("listings", "Listings", Icons.Filled.Storefront, Icons.Outlined.Storefront),
+    MARKET("market", "Market", Icons.Filled.Storefront, Icons.Outlined.Storefront),
+    NURSERY("nursery", "Nursery", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
     PROFILE("profile", "Profile", Icons.Filled.Person, Icons.Outlined.Person),
 }
 
 /**
- * Floating pill bottom navigation bar matching the uploaded design:
- * dark capsule container, expanded active pill with icon + label, outlined icons for inactive tabs.
+ * Floating pill bottom navigation bar:
+ * [ Home ] [ Batches ] [ Market (with red orders/requests badge) ] [ Nursery ] [ Profile ]
  */
 @Composable
 fun NurseryFloatingPillNavBar(
     currentTab: NurseryTab,
-    newOrdersCount: Int,
+    marketBadgeCount: Int,
     onSelectTab: (NurseryTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -136,13 +136,19 @@ fun NurseryFloatingPillNavBar(
                                     tint = if (selected) AccentGreen else contentTint,
                                     modifier = Modifier.size(22.dp),
                                 )
-                                if (tab == NurseryTab.ORDERS && newOrdersCount > 0 && !selected) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .align(Alignment.TopEnd)
-                                            .background(AccentGreen, CircleShape),
-                                    )
+                                if (tab == NurseryTab.MARKET && marketBadgeCount > 0 && !selected) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.error,
+                                        shape = CircleShape,
+                                        modifier = Modifier.align(Alignment.TopEnd),
+                                    ) {
+                                        Text(
+                                            text = if (marketBadgeCount > 99) "99+" else marketBadgeCount.toString(),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.dp),
+                                        )
+                                    }
                                 }
                             }
                             AnimatedVisibility(

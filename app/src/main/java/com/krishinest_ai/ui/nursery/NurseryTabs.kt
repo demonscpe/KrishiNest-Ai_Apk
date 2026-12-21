@@ -244,12 +244,14 @@ private fun BatchDetailCard(batch: NurseryBatch, onQrClick: () -> Unit) {
 fun NurseryOrdersTab(
     state: NurseryHomeState,
     initialTab: Int,
+    navCounter: Int = 0,
     onAccept: (String) -> Unit,
     onDecline: (String) -> Unit,
     onMarkReady: (String) -> Unit,
     onCompleteHandover: (String) -> Unit,
+    showHeader: Boolean = true,
 ) {
-    var tabIndex by rememberSaveable(initialTab) { mutableIntStateOf(initialTab) }
+    var tabIndex by rememberSaveable(initialTab, navCounter) { mutableIntStateOf(initialTab) }
     val colors = MaterialTheme.colorScheme
     val tabs = listOf("New", "Confirmed", "Ready", "Completed")
 
@@ -266,14 +268,16 @@ fun NurseryOrdersTab(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
-            .statusBarsPadding(),
+            .then(if (showHeader) Modifier.statusBarsPadding() else Modifier),
     ) {
-        Text(
-            text = "Orders",
-            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-            color = colors.onBackground,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-        )
+        if (showHeader) {
+            Text(
+                text = "Orders",
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                color = colors.onBackground,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            )
+        }
         PrimaryTabRow(selectedTabIndex = tabIndex) {
             tabs.forEachIndexed { idx, label ->
                 Tab(selected = tabIndex == idx, onClick = { tabIndex = idx }, text = { Text(label) })
@@ -364,20 +368,23 @@ private fun NurseryOrderCard(
 fun NurseryListingsTab(
     state: NurseryHomeState,
     onTogglePublish: (batchId: String, published: Boolean) -> Unit,
+    showHeader: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
-            .statusBarsPadding(),
+            .then(if (showHeader) Modifier.statusBarsPadding() else Modifier),
     ) {
-        Text(
-            text = "Marketplace Listings",
-            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-            color = colors.onBackground,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-        )
+        if (showHeader) {
+            Text(
+                text = "Marketplace Listings",
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                color = colors.onBackground,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            )
+        }
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 108.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

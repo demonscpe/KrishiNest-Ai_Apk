@@ -1,0 +1,423 @@
+package com.krishinest_ai.ui.nursery.market
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.krishinest_ai.data.MarketplaceOrder
+import com.krishinest_ai.data.NurseryHomeState
+import com.krishinest_ai.data.PlantRequestItem
+import com.krishinest_ai.ui.components.AppTextField
+import com.krishinest_ai.ui.nursery.NurseryViewModel
+import com.krishinest_ai.ui.nursery.orders.OrderDetailScreen
+import com.krishinest_ai.ui.nursery.orders.OrdersSegmentBody
+import com.krishinest_ai.ui.nursery.orders.PlantRequestDetailScreen
+import com.krishinest_ai.ui.nursery.orders.PlantRequestsSegmentBody
+import com.krishinest_ai.ui.nursery.orders.ThreadChatScreen
+import com.krishinest_ai.ui.nursery.qr.QrCenterScreen
+import com.krishinest_ai.ui.theme.AccentGreen
+
+private sealed class MarketSubRoute {
+    data object Main : MarketSubRoute()
+    data class ListingDetail(val listingId: String) : MarketSubRoute()
+    data class ListingEditor(val listingId: String?) : MarketSubRoute()
+    data class OrderDetail(val orderId: String) : MarketSubRoute()
+    data class OrderChat(val orderId: String) : MarketSubRoute()
+    data class RequestDetail(val requestId: String) : MarketSubRoute()
+    data class RequestChat(val requestId: String) : MarketSubRoute()
+    data class QrCenter(val tabIndex: Int, val listingId: String? = null) : MarketSubRoute()
+}
+
+/**
+ * Unified Market Hub under the 5-tab navbar ([ Home | Batches | Market | Nursery | Profile ]):
+ * Houses ALL selling workflows in one place:
+ *   0 = Insights | 1 = Orders | 2 = Requests | 3 = Listings | 4 = Reviews
+ * plus Listing Detail/Editor, Order Detail/Chat/Receipt PDF, Request Detail/Chat/Updates, and QR Center.
+ */
+@Composable
+fun MarketRouteHost(
+    state: NurseryHomeState,
+    vm: NurseryViewModel,
+    defaultContact: String,
+    initialSegment: Int = 0, // 0=Insights, 1=Orders, 2=Requests, 3=Listings, 4=Reviews
+    initialOrderStatus: String = "requested",
+    navCounter: Int = 0,
+    onOpenAlerts: () -> Unit,
+    onCreateBatchFromRequest: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val busy by vm.marketBusy.collectAsState()
+    var segment by rememberSaveable(initialSegment, navCounter) { mutableIntStateOf(initialSegment.coerceIn(0, 4)) }
+    var route by remember { mutableStateOf<MarketSubRoute>(MarketSubRoute.Main) }
+    var editorError by remember { mutableStateOf<String?>(null) }
+
+    var quickDeclineOrder by remember { mutableStateOf<MarketplaceOrder?>(null) }
+    var quickRejectRequest by remember { mutableStateOf<PlantRequestItem?>(null) }
+    var quickReason by remember { mutableStateOf("") }
+
+    BackHandler(enabled = route != MarketSubRoute.Main) {
+        route = when (val cur = route) {
+            is MarketSubRoute.OrderChat -> MarketSubRoute.OrderDetail(cur.orderId)
+            is MarketSubRoute.RequestChat -> MarketSubRoute.RequestDetail(cur.requestId)
+            else -> MarketSubRoute.Main
+        }
+    }
+
+    when (val r = route) {
+        is MarketSubRoute.Main -> {
+            Column(modifier = Modifier.fillMaxSize().background(colors.background)) {
+                Surface(color = colors.background, shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Market", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
+                                Box(
+                                    modifier = Modifier.size(9.dp).background(
+                                        if (state.isOnline) AccentGreen else colors.outline,
+                                        CircleShape,
+                                    ),
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { route = MarketSubRoute.QrCenter(0) }) {
+                                    Icon(Icons.Filled.QrCode2, "QR Center")
+                                }
+                                Box(
+                                    modifier = Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onOpenAlerts),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Filled.Notifications, "Notifications")
+                                    if (state.unreadAlertsCount > 0) {
+                                        Surface(
+                                            color = colors.error,
+                                            shape = CircleShape,
+                                            modifier = Modifier.align(Alignment.TopEnd).offset(x = (-5).dp, y = 7.dp).widthIn(min = 18.dp).height(18.dp),
+                                        ) {
+                                            Box(Modifier.padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = if (state.unreadAlertsCount > 99) "99+" else state.unreadAlertsCount.toString(),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = colors.onError,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        val segments = listOf(
+                            0 to "Insights",
+                            1 to (if (state.newOrdersCount > 0) "Orders (${state.newOrdersCount})" else "Orders"),
+                            2 to (if (state.newPlantRequestsCount > 0) "Requests (${state.newPlantRequestsCount})" else "Requests"),
+                            3 to "Listings (${state.listings.size})",
+                            4 to "Reviews (${state.reviews.size})",
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            segments.forEach { (idx, label) ->
+                                FilterChip(
+                                    selected = segment == idx,
+                                    onClick = { segment = idx },
+                                    label = { Text(label, fontWeight = if (segment == idx) FontWeight.Bold else FontWeight.Medium) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = colors.primary,
+                                        selectedLabelColor = colors.onPrimary,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                PullToRefreshBox(
+                    isRefreshing = state.isRefreshing,
+                    onRefresh = { vm.refresh(silent = false) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    when (segment) {
+                        0 -> MarketInsightsTab(
+                            state = state,
+                            onOpenOrders = { segment = 1 },
+                            onOpenListings = { segment = 3 },
+                            onOpenReviews = { segment = 4 },
+                            onOpenListingDetail = { l -> route = MarketSubRoute.ListingDetail(l.id) },
+                        )
+                        1 -> OrdersSegmentBody(
+                            state = state,
+                            initialStatusFilter = initialOrderStatus,
+                            navCounter = navCounter,
+                            showInlineSearchAndExport = true,
+                            onOpenOrderDetail = { o -> route = MarketSubRoute.OrderDetail(o.id) },
+                            onAcceptOrder = vm::acceptOrder,
+                            onDeclineOrder = { o -> quickReason = ""; quickDeclineOrder = o },
+                        )
+                        2 -> PlantRequestsSegmentBody(
+                            state = state,
+                            showInlineSearch = true,
+                            onOpenRequestDetail = { req -> route = MarketSubRoute.RequestDetail(req.id) },
+                            onAcceptRequest = { reqId ->
+                                vm.updatePlantRequestStatus(reqId, "confirmed", "Request accepted.")
+                            },
+                            onRejectRequest = { req -> quickReason = ""; quickRejectRequest = req },
+                        )
+                        3 -> MarketListingsTab(
+                            state = state,
+                            onOpenListingDetail = { l -> route = MarketSubRoute.ListingDetail(l.id) },
+                            onOpenListingEditor = { l ->
+                                editorError = null
+                                route = MarketSubRoute.ListingEditor(l?.id)
+                            },
+                            onOpenQrForListing = { l -> route = MarketSubRoute.QrCenter(1, l.id) },
+                            onTogglePublish = vm::toggleListing,
+                        )
+                        else -> MarketReviewsTab(
+                            state = state,
+                            busy = busy,
+                            onReplyToReview = vm::replyToNurseryReview,
+                        )
+                    }
+                }
+            }
+        }
+
+        is MarketSubRoute.ListingDetail -> {
+            val listing = state.listings.find { it.id == r.listingId }
+            if (listing == null) {
+                route = MarketSubRoute.Main
+            } else {
+                val batch = state.batches.find { it.id == listing.batchId }
+                ListingDetailScreen(
+                    listing = listing,
+                    batch = batch,
+                    orders = state.allOrders,
+                    nurseryName = state.nurseryName,
+                    busy = busy,
+                    onBack = { route = MarketSubRoute.Main },
+                    onEdit = {
+                        editorError = null
+                        route = MarketSubRoute.ListingEditor(listing.id)
+                    },
+                    onDelete = {
+                        vm.deleteMarketplaceListing(listing.batchId) {
+                            route = MarketSubRoute.Main
+                        }
+                    },
+                    onTogglePublish = { pub -> vm.toggleListing(listing.batchId, pub) },
+                    onOpenQr = { route = MarketSubRoute.QrCenter(1, listing.id) },
+                    onOpenBatchOrders = {
+                        segment = 1
+                        route = MarketSubRoute.Main
+                    },
+                )
+            }
+        }
+
+        is MarketSubRoute.ListingEditor -> {
+            val existing = r.listingId?.let { id -> state.listings.find { it.id == id } }
+            ListingEditorScreen(
+                existing = existing,
+                batches = state.batches,
+                defaultContact = defaultContact,
+                saving = busy,
+                serverError = editorError,
+                onClearError = { editorError = null },
+                onBack = {
+                    editorError = null
+                    route = if (existing != null) MarketSubRoute.ListingDetail(existing.id) else MarketSubRoute.Main
+                },
+                onSave = { batchId, pricePlant, priceTray, minPlants, contact, published ->
+                    editorError = null
+                    vm.saveMarketplaceListing(
+                        batchId = batchId,
+                        pricePerPlant = pricePlant,
+                        pricePerTray = priceTray,
+                        minimumPlants = minPlants,
+                        contact = contact,
+                        published = published,
+                        onError = { editorError = it },
+                        onDone = {
+                            editorError = null
+                            segment = 3
+                            route = MarketSubRoute.Main
+                        },
+                    )
+                },
+            )
+        }
+
+        is MarketSubRoute.OrderDetail -> {
+            val order = state.allOrders.find { it.id == r.orderId }
+            if (order == null) {
+                route = MarketSubRoute.Main
+            } else {
+                OrderDetailScreen(
+                    order = order,
+                    isOnline = state.isOnline,
+                    busy = busy || state.updatingOrderId == order.id,
+                    onBack = { route = MarketSubRoute.Main },
+                    onOpenChat = { route = MarketSubRoute.OrderChat(order.id) },
+                    onUpdateStatus = { st, reason, cash, label, onErr ->
+                        vm.updateOrderWithReason(order.id, st, reason, cash, label, onError = onErr) {}
+                    },
+                    onAdvanceTracking = { stage, onErr ->
+                        vm.updateOrderTrackingStage(order.id, stage, onError = onErr) {}
+                    },
+                    onFetchPdf = vm::downloadOrderPdf,
+                )
+            }
+        }
+
+        is MarketSubRoute.OrderChat -> {
+            val order = state.allOrders.find { it.id == r.orderId }
+            ThreadChatScreen(
+                title = order?.requestCode ?: "Order chat",
+                subtitle = order?.farmerName ?: "Farmer",
+                isPlantRequest = false,
+                threadId = r.orderId,
+                onLoadMessages = vm::loadThreadMessages,
+                onSendMessage = vm::sendThreadMessage,
+                onUploadPhoto = vm::uploadSpaceOrBatchPhoto,
+                onBack = { route = MarketSubRoute.OrderDetail(r.orderId) },
+            )
+        }
+
+        is MarketSubRoute.RequestDetail -> {
+            val req = state.plantRequests.find { it.id == r.requestId }
+            if (req == null) {
+                route = MarketSubRoute.Main
+            } else {
+                PlantRequestDetailScreen(
+                    request = req,
+                    isOnline = state.isOnline,
+                    busy = busy,
+                    onBack = { route = MarketSubRoute.Main },
+                    onOpenChat = { route = MarketSubRoute.RequestChat(req.id) },
+                    onCreateBatchForRequest = onCreateBatchFromRequest,
+                    onUpdateRequest = { st, msg, photos, onErr, onDone ->
+                        vm.updatePlantRequestStatus(req.id, st, msg, photos, onError = onErr, onDone = onDone)
+                    },
+                    onUploadPhoto = vm::uploadSpaceOrBatchPhoto,
+                )
+            }
+        }
+
+        is MarketSubRoute.RequestChat -> {
+            val req = state.plantRequests.find { it.id == r.requestId }
+            ThreadChatScreen(
+                title = req?.crop ?: "Plant request chat",
+                subtitle = req?.farmerName ?: "Farmer",
+                isPlantRequest = true,
+                threadId = r.requestId,
+                onLoadMessages = vm::loadThreadMessages,
+                onSendMessage = vm::sendThreadMessage,
+                onUploadPhoto = vm::uploadSpaceOrBatchPhoto,
+                onBack = { route = MarketSubRoute.RequestDetail(r.requestId) },
+            )
+        }
+
+        is MarketSubRoute.QrCenter -> {
+            QrCenterScreen(
+                state = state,
+                initialTab = r.tabIndex,
+                initialListingId = r.listingId,
+                onBack = { route = MarketSubRoute.Main },
+            )
+        }
+    }
+
+    quickDeclineOrder?.let { order ->
+        AlertDialog(
+            onDismissRequest = { quickDeclineOrder = null },
+            title = { Text("Decline ${order.requestCode}?") },
+            text = {
+                Column {
+                    if (order.paymentStatus == "paid") {
+                        Text("Refund will be started automatically for this paid order.", color = colors.error)
+                    }
+                    AppTextField(value = quickReason, onValueChange = { quickReason = it }, label = "Decline reason (required)")
+                }
+            },
+            dismissButton = { TextButton(onClick = { quickDeclineOrder = null }) { Text("Back") } },
+            confirmButton = {
+                TextButton(
+                    enabled = quickReason.isNotBlank(),
+                    onClick = {
+                        val rsn = quickReason.trim()
+                        quickDeclineOrder = null
+                        vm.updateOrderWithReason(order.id, "rejected", rsn, false, "Order declined.") {}
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                ) { Text("Decline", fontWeight = FontWeight.Bold) }
+            },
+        )
+    }
+
+    quickRejectRequest?.let { req ->
+        AlertDialog(
+            onDismissRequest = { quickRejectRequest = null },
+            title = { Text("Reject ${req.crop} request?") },
+            text = { AppTextField(value = quickReason, onValueChange = { quickReason = it }, label = "Reason (required)") },
+            dismissButton = { TextButton(onClick = { quickRejectRequest = null }) { Text("Back") } },
+            confirmButton = {
+                TextButton(
+                    enabled = quickReason.isNotBlank(),
+                    onClick = {
+                        val rsn = quickReason.trim()
+                        quickRejectRequest = null
+                        vm.updatePlantRequestStatus(req.id, "rejected", rsn)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                ) { Text("Reject", fontWeight = FontWeight.Bold) }
+            },
+        )
+    }
+}

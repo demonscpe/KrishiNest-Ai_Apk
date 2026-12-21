@@ -57,7 +57,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -69,6 +71,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.krishinest_ai.R
+import com.krishinest_ai.backend.NurseryBackendService
 import com.krishinest_ai.data.AlertItem
 import com.krishinest_ai.data.NurseryShed
 import com.krishinest_ai.data.SeedLot
@@ -76,7 +79,14 @@ import com.krishinest_ai.ui.components.AppTextField
 import com.krishinest_ai.ui.components.PrimaryButton
 import com.krishinest_ai.ui.components.SecondaryOutlinedButton
 import com.krishinest_ai.ui.home.UnsupportedRoleScreen
+import com.krishinest_ai.ui.nursery.batches.BatchesRouteHost
 import com.krishinest_ai.ui.nursery.home.NurseryHomeScreen
+import com.krishinest_ai.ui.nursery.market.MarketRouteHost
+import com.krishinest_ai.ui.nursery.profile.EditNurseryDetailsDialog
+import com.krishinest_ai.ui.nursery.profile.FullNurseryProfile
+import com.krishinest_ai.ui.nursery.profile.NurseryProfileScreen
+import com.krishinest_ai.ui.nursery.qr.QrCenterScreen
+import com.krishinest_ai.ui.nursery.schemes.NurserySchemesSheet
 import com.krishinest_ai.ui.session.BiometricHelper
 import com.krishinest_ai.ui.session.SessionUiState
 import com.krishinest_ai.ui.theme.AccentGreen
@@ -166,15 +176,57 @@ fun NurseryShell(
     }
 
     val state by nurseryVm.state.collectAsState()
+    val schemeEvaluation by nurseryVm.schemeEvaluation.collectAsState()
+    val fullProfile by nurseryVm.fullProfile.collectAsState()
+    val profileSaving by nurseryVm.profileSaving.collectAsState()
+    val documentNames by nurseryVm.documentNames.collectAsState()
+    val uploadError by nurseryVm.uploadError.collectAsState()
+    val spaceSaving by nurseryVm.spaceSaving.collectAsState()
+    val profileSettings by nurseryVm.settings.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var currentTab by rememberSaveable { mutableStateOf(NurseryTab.HOME) }
-    var ordersInitialTab by rememberSaveable { mutableIntStateOf(0) }
+    var marketSegment by rememberSaveable { mutableIntStateOf(0) } // 0=Insights, 1=Orders, 2=Requests, 3=Listings, 4=Reviews
+    var marketNavCounter by rememberSaveable { mutableIntStateOf(0) }
+    var ordersInitialStatus by rememberSaveable { mutableStateOf("requested") }
+    var showQrCenter by remember { mutableStateOf(false) }
+    var qrInitialTab by remember { mutableIntStateOf(0) }
+
+    val haptics = LocalHapticFeedback.current
+    var prevIncomingTotal by remember { mutableIntStateOf(-1) }
+    var showNewOrderBanner by remember { mutableStateOf(false) }
+    LaunchedEffect(state.newOrdersCount, state.newPlantRequestsCount) {
+        val incoming = state.newOrdersCount + state.newPlantRequestsCount
+        if (prevIncomingTotal >= 0 && incoming > prevIncomingTotal) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            showNewOrderBanner = true
+        }
+        prevIncomingTotal = incoming
+    }
 
     var showAddBatchSheet by remember { mutableStateOf(false) }
+    var showAddShedSheet by remember { mutableStateOf(false) }
     var showAddSeedSheet by remember { mutableStateOf(false) }
     var showAlertsSheet by remember { mutableStateOf(false) }
     var showSeedsSheet by remember { mutableStateOf(false) }
+    var showSchemesSheet by remember { mutableStateOf(false) }
+    var showIssuesSheet by remember { mutableStateOf(false) }
+    var showAssistantSheet by remember { mutableStateOf(false) }
+    var showRagChatOnly by remember { mutableStateOf(false) }
+    var showWeatherSheet by remember { mutableStateOf(false) }
+    var showStockUpdateSheet by remember { mutableStateOf(false) }
+    var showPlantScanSheet by remember { mutableStateOf(false) }
+    var showDemandForecastSheet by remember { mutableStateOf(false) }
+    var showIrrigationSheet by remember { mutableStateOf(false) }
+    var irrigationOptimizerMode by remember { mutableStateOf(false) }
+    var showManualOrdersSheet by remember { mutableStateOf(false) }
+    var showReportsSheet by remember { mutableStateOf(false) }
+    var showDigitalTwinSheet by remember { mutableStateOf(false) }
+    var showSoilHubSheet by remember { mutableStateOf(false) }
+    var soilHubInitialTab by remember { mutableIntStateOf(0) }
+    var activeBatchToolTitle by remember { mutableStateOf<String?>(null) }
+    var showEditProfileDialog by remember { mutableStateOf(false) }
+    var selectedSchemeId by remember { mutableStateOf<String?>(null) }
     var activeToolPreview by remember { mutableStateOf<String?>(null) }
 
     // Seed header from SessionViewModel profile immediately (zero-flicker before network refresh)
@@ -199,14 +251,26 @@ fun NurseryShell(
         )
     }
 
-    // Initial load + 60-second foreground polling (matches web notification polling)
+    // Keep ViewModel online status synced & automatically refresh when connectivity returns
+    var wasOnline by remember { mutableStateOf(isOnline) }
+    LaunchedEffect(isOnline) {
+        nurseryVm.setOnline(isOnline)
+        if (!wasOnline && isOnline) {
+            nurseryVm.refresh(silent = true)
+        }
+        wasOnline = isOnline
+    }
+
+    // Initial load + 60-second foreground polling (paused automatically in Low-data mode)
     val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(lifecycleOwner) {
+    LaunchedEffect(lifecycleOwner, profileSettings.lowDataMode) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             nurseryVm.refresh(silent = false)
-            while (true) {
-                delay(60_000L)
-                nurseryVm.refresh(silent = true)
+            if (!profileSettings.lowDataMode) {
+                while (true) {
+                    delay(60_000L)
+                    nurseryVm.refresh(silent = true)
+                }
             }
         }
     }
@@ -221,10 +285,66 @@ fun NurseryShell(
     }
 
     fun openTool(toolName: String) {
-        when (toolName) {
-            "Seeds" -> showSeedsSheet = true
+        when {
+            toolName == "Seeds" -> showSeedsSheet = true
+            toolName == "Schemes" -> {
+                selectedSchemeId = null
+                showSchemesSheet = true
+            }
+            toolName == "Issues & Tasks" -> showIssuesSheet = true
+            toolName == "Weather" -> showWeatherSheet = true
+            toolName == "Stock update" -> showStockUpdateSheet = true
+            toolName == "Plant scan" || toolName == "AI Plant Scan" -> showPlantScanSheet = true
+            toolName == "Demand forecast" -> showDemandForecastSheet = true
+            toolName == "Irrigation" -> {
+                irrigationOptimizerMode = false
+                showIrrigationSheet = true
+            }
+            toolName == "Irrigation optimizer" -> {
+                irrigationOptimizerMode = true
+                showIrrigationSheet = true
+            }
+            toolName == "Manual orders" -> showManualOrdersSheet = true
+            toolName == "Reports and exports" -> showReportsSheet = true
+            toolName == "Digital twin" -> showDigitalTwinSheet = true
+            toolName == "Soil & Media" -> {
+                soilHubInitialTab = 0
+                showSoilHubSheet = true
+            }
+            toolName == "Horticulture crops" -> {
+                soilHubInitialTab = 1
+                showSoilHubSheet = true
+            }
+            toolName == "Tray fertigation" -> {
+                soilHubInitialTab = 2
+                showSoilHubSheet = true
+            }
+            toolName == "Print labels" -> {
+                qrInitialTab = 2
+                showQrCenter = true
+            }
+            toolName == "QR Center" -> {
+                qrInitialTab = 0
+                showQrCenter = true
+            }
+            toolName.contains("Assistant", ignoreCase = true) -> showAssistantSheet = true
+            toolName.contains("QR", ignoreCase = true) ||
+                toolName.contains("Passport", ignoreCase = true) ||
+                toolName.contains("Quality", ignoreCase = true) ||
+                toolName.contains("Growth", ignoreCase = true) -> {
+                activeBatchToolTitle = toolName
+            }
             else -> activeToolPreview = toolName
         }
+    }
+
+    if (showQrCenter) {
+        QrCenterScreen(
+            state = state,
+            initialTab = qrInitialTab,
+            onBack = { showQrCenter = false },
+        )
+        return
     }
 
     Box(
@@ -232,66 +352,41 @@ fun NurseryShell(
             .fillMaxSize()
             .background(colors.background),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Optional login / registration success banner on Home
-            AnimatedVisibility(visible = sessionState.successBannerKind != null && currentTab == NurseryTab.HOME) {
-                Surface(
-                    color = AccentGreen.copy(alpha = if (isDark) 0.24f else 0.14f),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = null,
-                            tint = AccentGreen,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = stringResource(
-                                if (sessionState.successBannerKind == "register") {
-                                    R.string.register_success
-                                } else {
-                                    R.string.login_success
-                                },
-                            ),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.onBackground,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = onDismissSuccessBanner, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.dismiss),
-                                tint = colors.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
-            Box(modifier = Modifier.weight(1f)) {
-                when (currentTab) {
-                    NurseryTab.HOME -> NurseryHomeScreen(
-                        state = state,
-                        applyTopInset = sessionState.successBannerKind == null,
-                        onRefresh = { nurseryVm.refresh(silent = false) },
+        Box(modifier = Modifier.fillMaxSize()) {
+            when (currentTab) {
+                NurseryTab.HOME -> NurseryHomeScreen(
+                    state = state,
+                    schemeEvaluation = schemeEvaluation,
+                    successBannerKind = sessionState.successBannerKind,
+                    isDark = isDark,
+                    onDismissSuccessBanner = onDismissSuccessBanner,
+                    onRefresh = { nurseryVm.refresh(silent = false) },
                         onOpenAlerts = { showAlertsSheet = true },
                         onOpenBatches = { currentTab = NurseryTab.BATCHES },
                         onOpenOrders = { tabIdx ->
-                            ordersInitialTab = tabIdx
-                            currentTab = NurseryTab.ORDERS
+                            marketSegment = 1
+                            ordersInitialStatus = when (tabIdx) {
+                                1 -> "confirmed"
+                                2 -> "ready"
+                                3 -> "delivered"
+                                else -> "requested"
+                            }
+                            marketNavCounter++
+                            currentTab = NurseryTab.MARKET
+                        },
+                        onOpenListings = {
+                            marketSegment = 3
+                            marketNavCounter++
+                            currentTab = NurseryTab.MARKET
                         },
                         onOpenProfile = { currentTab = NurseryTab.PROFILE },
                         onOpenSeeds = { showSeedsSheet = true },
+                        onOpenIssues = { showIssuesSheet = true },
+                        onOpenSchemes = { schemeId ->
+                            selectedSchemeId = schemeId
+                            showSchemesSheet = true
+                        },
+                        onOpenAddSpace = { showAddShedSheet = true },
                         onOpenAddBatch = { showAddBatchSheet = true },
                         onOpenAddSeed = { showAddSeedSheet = true },
                         onOpenTool = ::openTool,
@@ -299,40 +394,81 @@ fun NurseryShell(
                         onDeclineOrder = nurseryVm::declineOrder,
                     )
 
-                    NurseryTab.BATCHES -> NurseryBatchesTab(
+                    NurseryTab.BATCHES -> BatchesRouteHost(
                         state = state,
+                        vm = nurseryVm,
+                        defaultContact = fullProfile?.phoneNumber
+                            ?: sessionState.profile?.phoneNumber
+                            ?: "",
+                        onOpenAlerts = { showAlertsSheet = true },
+                        onOpenOrders = {
+                            marketSegment = 1
+                            ordersInitialStatus = "requested"
+                            marketNavCounter++
+                            currentTab = NurseryTab.MARKET
+                        },
+                        onOpenQualityTool = { activeBatchToolTitle = "AI Quality" },
+                    )
+
+                    NurseryTab.MARKET -> MarketRouteHost(
+                        state = state,
+                        vm = nurseryVm,
+                        defaultContact = fullProfile?.phoneNumber
+                            ?: sessionState.profile?.phoneNumber
+                            ?: "",
+                        initialSegment = marketSegment,
+                        initialOrderStatus = ordersInitialStatus,
+                        navCounter = marketNavCounter,
+                        onOpenAlerts = { showAlertsSheet = true },
+                        onCreateBatchFromRequest = { currentTab = NurseryTab.BATCHES },
+                    )
+
+                    NurseryTab.NURSERY -> NurseryManageTab(
+                        state = state,
+                        schemeEvaluation = schemeEvaluation,
+                        onOpenAlerts = { showAlertsSheet = true },
+                        onAddSpace = { showAddShedSheet = true },
                         onAddBatch = { showAddBatchSheet = true },
+                        onAddSeed = { showAddSeedSheet = true },
+                        onOpenSeeds = { showSeedsSheet = true },
+                        onOpenBatches = { currentTab = NurseryTab.BATCHES },
+                        onOpenSchemes = {
+                            selectedSchemeId = null
+                            showSchemesSheet = true
+                        },
                         onOpenTool = ::openTool,
                     )
 
-                    NurseryTab.ORDERS -> NurseryOrdersTab(
-                        state = state,
-                        initialTab = ordersInitialTab,
-                        onAccept = nurseryVm::acceptOrder,
-                        onDecline = nurseryVm::declineOrder,
-                        onMarkReady = nurseryVm::markOrderReady,
-                        onCompleteHandover = nurseryVm::completeHandover,
-                    )
-
-                    NurseryTab.LISTINGS -> NurseryListingsTab(
-                        state = state,
-                        onTogglePublish = nurseryVm::toggleListing,
-                    )
-
-                    NurseryTab.PROFILE -> NurseryProfileTab(
-                        state = state,
-                        profile = sessionState.profile,
+                    NurseryTab.PROFILE -> NurseryProfileScreen(
+                        homeState = state,
+                        fullProfile = fullProfile,
+                        fallbackProfile = sessionState.profile,
                         email = sessionState.email,
                         currentLanguage = sessionState.language,
                         isDark = isDark,
                         biometricEnabled = sessionState.biometricEnabled,
+                        settings = profileSettings,
+                        onOpenAlerts = { showAlertsSheet = true },
+                        onEditDetails = { showEditProfileDialog = true },
                         onSelectLanguage = onSelectLanguage,
                         onToggleTheme = onToggleTheme,
                         onToggleBiometric = onToggleBiometric,
+                        onToggleLowData = nurseryVm::setLowDataMode,
+                        onUpdateNotif = nurseryVm::updateNotificationPrefs,
+                        onChangePassword = nurseryVm::sendPasswordReset,
                         onOpenTool = ::openTool,
-                        onSignOut = onSignOut,
-                    )
-                }
+                        profileBusy = profileSaving,
+                        uploadErrorMessage = uploadError,
+                        documentNames = documentNames,
+                        onRemoveDocument = nurseryVm::removeVerificationDocument,
+                        onUploadDocument = nurseryVm::uploadVerificationDocument,
+                        onUploadPhoto = nurseryVm::uploadNurseryPhoto,
+                        onRemovePhoto = nurseryVm::removeNurseryPhoto,
+                        onResolveFileUrl = nurseryVm::getFileSignedUrl,
+                        customServerUrl = nurseryVm.getCustomServerUrl(),
+                        onSaveServerUrl = nurseryVm::setCustomServerUrl,
+                    onSignOut = onSignOut,
+                )
             }
         }
 
@@ -348,10 +484,10 @@ fun NurseryShell(
         // Floating dark pill bottom navigation bar
         NurseryFloatingPillNavBar(
             currentTab = currentTab,
-            newOrdersCount = state.newOrdersCount,
+            marketBadgeCount = state.newOrdersCount + state.newPlantRequestsCount,
             onSelectTab = { tab ->
-                if (tab == NurseryTab.ORDERS && currentTab != NurseryTab.ORDERS) {
-                    ordersInitialTab = 0
+                if (tab == NurseryTab.MARKET && currentTab != NurseryTab.MARKET) {
+                    marketNavCounter++
                 }
                 currentTab = tab
             },
@@ -359,6 +495,53 @@ fun NurseryShell(
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding(),
         )
+
+        // Bottom-right icon-only RAG trigger with confetti sparkles on Home
+        if (currentTab == NurseryTab.HOME) {
+            RagConfettiFloatingIconButton(
+                onClick = { showRagChatOnly = true },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 10.dp, bottom = 84.dp),
+            )
+        }
+
+        // In-app "New order" banner when new incoming orders arrive while open
+        AnimatedVisibility(
+            visible = showNewOrderBanner,
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp, start = 16.dp, end = 16.dp),
+        ) {
+            Surface(
+                onClick = {
+                    showNewOrderBanner = false
+                    marketSegment = 1
+                    ordersInitialStatus = "requested"
+                    marketNavCounter++
+                    currentTab = NurseryTab.MARKET
+                },
+                color = AccentGreen,
+                shape = RoundedCornerShape(14.dp),
+                shadowElevation = 6.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Filled.Notifications, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = "New incoming order / request — tap to review",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = androidx.compose.ui.graphics.Color.White,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { showNewOrderBanner = false }, modifier = Modifier.size(22.dp)) {
+                        Icon(Icons.Filled.Close, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
     }
 
     // Modal sheets
@@ -366,6 +549,10 @@ fun NurseryShell(
         AddBatchSheet(
             sheds = state.sheds,
             onDismiss = { showAddBatchSheet = false },
+            onAddSpace = {
+                showAddBatchSheet = false
+                showAddShedSheet = true
+            },
             onSubmit = { crop, variety, sowingDate, seedQty, plantCount, stage, shedId, section ->
                 nurseryVm.createBatch(
                     crop = crop,
@@ -377,6 +564,27 @@ fun NurseryShell(
                     shedId = shedId,
                     section = section,
                     onDone = { showAddBatchSheet = false },
+                )
+            },
+        )
+    }
+
+    if (showAddShedSheet) {
+        var addShedError by remember { mutableStateOf<String?>(null) }
+        AddShedSheet(
+            saving = spaceSaving,
+            serverError = addShedError,
+            onClearServerError = { addShedError = null },
+            onDismiss = { showAddShedSheet = false },
+            onSubmit = { name, capacity, structureType, sections ->
+                addShedError = null
+                nurseryVm.createShed(
+                    name = name,
+                    capacity = capacity,
+                    structureType = structureType,
+                    sections = sections,
+                    onError = { addShedError = it },
+                    onDone = { showAddShedSheet = false },
                 )
             },
         )
@@ -400,10 +608,13 @@ fun NurseryShell(
     }
 
     if (showAlertsSheet) {
-        AlertsSheet(
+        NurseryNotificationsSheet(
             alerts = state.alerts,
             onDismiss = { showAlertsSheet = false },
             onMarkRead = nurseryVm::markAlertRead,
+            onMarkAllRead = nurseryVm::markAllAlertsRead,
+            onDeleteAlert = nurseryVm::deleteAlert,
+            onClearAll = nurseryVm::clearAllAlerts,
         )
     }
 
@@ -414,6 +625,198 @@ fun NurseryShell(
             onAddSeed = {
                 showSeedsSheet = false
                 showAddSeedSheet = true
+            },
+        )
+    }
+
+    if (showSchemesSheet) {
+        NurserySchemesSheet(
+            evaluation = schemeEvaluation,
+            initialSchemeId = selectedSchemeId,
+            onDismiss = {
+                showSchemesSheet = false
+                selectedSchemeId = null
+            },
+        )
+    }
+
+    if (showRagChatOnly) {
+        RagChatOnlyScreenDialog(
+            language = sessionState.language,
+            isOnline = state.isOnline,
+            onAskFull = nurseryVm::askAssistantFull,
+            onDismiss = { showRagChatOnly = false },
+        )
+    }
+
+    if (showAssistantSheet) {
+        AssistantToolSheet(
+            language = sessionState.language,
+            isOnline = state.isOnline,
+            onAskFull = nurseryVm::askAssistantFull,
+            onPrepareAction = nurseryVm::prepareAssistantAction,
+            onExecuteAction = nurseryVm::executePreparedAssistantAction,
+            onSynthesizeSpeech = nurseryVm::synthesizeAssistantSpeech,
+            onDismiss = { showAssistantSheet = false },
+        )
+    }
+
+    activeBatchToolTitle?.let { toolTitle ->
+        BatchToolsSheet(
+            title = toolTitle,
+            batches = state.batches,
+            isOnline = state.isOnline,
+            onFetchPassport = nurseryVm::fetchOrIssuePassport,
+            onFetchPrediction = nurseryVm::fetchBatchPrediction,
+            onDismiss = { activeBatchToolTitle = null },
+        )
+    }
+
+    if (showIssuesSheet) {
+        IssuesToolSheet(
+            issues = state.issues,
+            defaultOwner = state.ownerName,
+            isOnline = state.isOnline,
+            onCreateIssue = nurseryVm::createIssue,
+            onResolveIssue = { issue -> nurseryVm.resolveIssue(issue.id, issue.title, issue.owner) },
+            onDismiss = { showIssuesSheet = false },
+        )
+    }
+
+    if (showWeatherSheet) {
+        WeatherDetailSheet(
+            weather = state.weather,
+            latitude = state.latitude,
+            longitude = state.longitude,
+            onDismiss = { showWeatherSheet = false },
+        )
+    }
+
+    if (showStockUpdateSheet) {
+        StockUpdateSheet(
+            batches = state.batches,
+            isOnline = state.isOnline,
+            onUpdateBatchStock = { batch, newPlantCount, note, done ->
+                nurseryVm.saveBatchFull(
+                    existingId = batch.id,
+                    batchName = batch.batchName,
+                    crop = batch.crop,
+                    variety = batch.variety,
+                    sowingDate = batch.sowingDate ?: LocalDate.now().toString(),
+                    plantingDate = batch.plantingDate,
+                    expectedReadyDate = batch.expectedReadyDate,
+                    seasonalSuitability = batch.seasonalSuitability,
+                    seedQty = batch.seedQuantity.coerceAtLeast(1),
+                    germinated = batch.germinatedCount,
+                    plantCount = newPlantCount,
+                    trayCount = batch.trayCount,
+                    plantsPerTray = batch.plantsPerTray,
+                    stage = batch.growthStage,
+                    shedId = batch.shedId,
+                    section = batch.section,
+                    status = batch.status,
+                    seedLotId = batch.seedLotId,
+                    photoFileIds = batch.photoFileIds,
+                    notes = if (note.isBlank()) batch.notes else "${batch.notes}\nStock adjust: $note".trim(),
+                    revision = batch.revision,
+                    onConflict409 = { nurseryVm.refresh(silent = false) },
+                    onDone = done,
+                )
+            },
+            onDismiss = { showStockUpdateSheet = false },
+        )
+    }
+
+    if (showPlantScanSheet) {
+        PlantScanSheet(
+            onRunScan = nurseryVm::runPlantScan,
+            onDismiss = { showPlantScanSheet = false },
+        )
+    }
+
+    if (showDemandForecastSheet) {
+        DemandForecastSheet(
+            onFetch = nurseryVm::fetchDemandForecast,
+            onDismiss = { showDemandForecastSheet = false },
+        )
+    }
+
+    if (showIrrigationSheet) {
+        IrrigationPlannerSheet(
+            state = state,
+            showOptimizerFirst = irrigationOptimizerMode,
+            onLoadLines = nurseryVm::loadIrrigationLines,
+            onSaveLines = nurseryVm::saveIrrigationLines,
+            onDismiss = { showIrrigationSheet = false },
+        )
+    }
+
+    if (showManualOrdersSheet) {
+        ManualOrdersSheet(
+            batches = state.batches,
+            isOnline = state.isOnline,
+            onLoad = nurseryVm::loadManualOrders,
+            onCreate = nurseryVm::createManualOrder,
+            onFulfill = nurseryVm::fulfillManualOrder,
+            onDismiss = { showManualOrdersSheet = false },
+        )
+    }
+
+    if (showReportsSheet) {
+        ReportsExportSheet(
+            state = state,
+            onDismiss = { showReportsSheet = false },
+        )
+    }
+
+    if (showDigitalTwinSheet) {
+        DigitalTwinFullScreenDialog(
+            state = state,
+            lowDataMode = profileSettings.lowDataMode,
+            onLoadLayout = nurseryVm::loadNurseryLayout,
+            onSaveLayout = nurseryVm::saveNurseryLayout,
+            onSearchPlaces = nurseryVm::searchPlaces,
+            onDismiss = { showDigitalTwinSheet = false },
+        )
+    }
+
+    if (showSoilHubSheet) {
+        NurserySoilHubSheet(
+            sheds = state.sheds,
+            initialTab = soilHubInitialTab,
+            onLoadTests = nurseryVm::loadSoilTests,
+            onSaveTest = nurseryVm::saveSoilTest,
+            onExtractReport = nurseryVm::extractSoilReport,
+            onDeleteTest = nurseryVm::deleteSoilTest,
+            onRecommendCrops = nurseryVm::recommendHorticultureCrops,
+            onCalculateFertigation = nurseryVm::calculateFertigation,
+            onDownloadFertigationPdf = nurseryVm::downloadFertigationPdf,
+            onDismiss = { showSoilHubSheet = false },
+        )
+    }
+
+    if (showEditProfileDialog) {
+        val seed = fullProfile ?: FullNurseryProfile(
+            email = sessionState.email.orEmpty(),
+            nurseryName = state.nurseryName,
+            ownerName = state.ownerName,
+            phoneNumber = sessionState.profile?.phoneNumber.orEmpty(),
+            verified = state.verified,
+            verificationStatus = state.verificationStatus,
+            latitude = state.latitude,
+            longitude = state.longitude,
+        )
+        EditNurseryDetailsDialog(
+            initial = seed,
+            saving = profileSaving,
+            isOnline = state.isOnline,
+            lowDataMode = profileSettings.lowDataMode,
+            onSearchPlaces = nurseryVm::searchPlaces,
+            onDismiss = { showEditProfileDialog = false },
+            onSave = { updated ->
+                nurseryVm.saveFullProfile(updated) {
+                    showEditProfileDialog = false
+                }
             },
         )
     }
@@ -443,6 +846,7 @@ fun NurseryShell(
 private fun AddBatchSheet(
     sheds: List<NurseryShed>,
     onDismiss: () -> Unit,
+    onAddSpace: () -> Unit,
     onSubmit: (
         crop: String,
         variety: String,
@@ -480,7 +884,7 @@ private fun AddBatchSheet(
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             )
             AppTextField(value = crop, onValueChange = { crop = it; error = null }, label = "Crop (e.g., Tomato)")
-            AppTextField(value = variety, onValueChange = { variety = it }, label = "Variety (optional)")
+            AppTextField(value = variety, onValueChange = { variety = it; error = null }, label = "Variety (required, e.g., Arka Rakshak)")
             AppTextField(value = sowingDate, onValueChange = { sowingDate = it }, label = "Sowing date (YYYY-MM-DD)")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AppTextField(
@@ -515,7 +919,14 @@ private fun AddBatchSheet(
                     }
             }
 
-            if (sheds.isNotEmpty()) {
+            if (sheds.isEmpty()) {
+                Text(
+                    text = "Add a growing space first so batches can be stored in the backend.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                SecondaryOutlinedButton(text = "+ Add growing space", onClick = onAddSpace)
+            } else {
                 Text("Growing space", style = MaterialTheme.typography.labelLarge)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -556,19 +967,28 @@ private fun AddBatchSheet(
                 text = "Create batch",
                 onClick = {
                     val trimmedCrop = crop.trim()
+                    val trimmedVariety = variety.trim()
                     val seeds = seedQty.toIntOrNull() ?: 0
                     val plants = plantCount.toIntOrNull() ?: 0
-                    if (trimmedCrop.isBlank()) {
-                        error = "Please enter a crop name."
+                    if (trimmedCrop.isBlank() || trimmedVariety.isBlank()) {
+                        error = "Please enter both crop and variety."
+                        return@PrimaryButton
+                    }
+                    if (selectedShedId.isBlank() || section.isBlank()) {
+                        error = "Please add/select a growing space and section first."
                         return@PrimaryButton
                     }
                     if (seeds <= 0) {
                         error = "Seed quantity must be greater than zero."
                         return@PrimaryButton
                     }
+                    if (plants > seeds) {
+                        error = "Plant count cannot exceed seeds sown."
+                        return@PrimaryButton
+                    }
                     onSubmit(
                         trimmedCrop,
-                        variety.trim(),
+                        trimmedVariety,
                         sowingDate.trim().ifBlank { LocalDate.now().toString() },
                         seeds,
                         plants,
@@ -618,14 +1038,14 @@ private fun AddSeedLotSheet(
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             )
             AppTextField(value = crop, onValueChange = { crop = it; error = null }, label = "Crop (e.g., Chilli)")
-            AppTextField(value = variety, onValueChange = { variety = it }, label = "Variety (optional)")
+            AppTextField(value = variety, onValueChange = { variety = it; error = null }, label = "Variety (required, e.g., Guntur Teja)")
 
             Text("Category", style = MaterialTheme.typography.labelLarge)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                listOf("vegetable", "fruit", "ornamental", "medicinal", "forest", "plantation").forEach { cat ->
+                NurseryBackendService.ALLOWED_SEED_CATEGORIES.forEach { cat ->
                     FilterChip(
                         selected = category == cat,
                         onClick = { category = cat },
@@ -670,9 +1090,10 @@ private fun AddSeedLotSheet(
                 text = "Save seed lot",
                 onClick = {
                     val trimmedCrop = crop.trim()
+                    val trimmedVariety = variety.trim()
                     val qtyVal = quantity.toDoubleOrNull()
-                    if (trimmedCrop.isBlank()) {
-                        error = "Please enter a crop name."
+                    if (trimmedCrop.isBlank() || trimmedVariety.isBlank()) {
+                        error = "Please enter both crop and variety."
                         return@PrimaryButton
                     }
                     if (qtyVal == null || qtyVal <= 0.0) {
@@ -681,7 +1102,7 @@ private fun AddSeedLotSheet(
                     }
                     onSubmit(
                         trimmedCrop,
-                        variety.trim(),
+                        trimmedVariety,
                         category,
                         qtyVal,
                         unit,
@@ -689,81 +1110,6 @@ private fun AddSeedLotSheet(
                     )
                 },
             )
-            Spacer(Modifier.height(16.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AlertsSheet(
-    alerts: List<AlertItem>,
-    onDismiss: () -> Unit,
-    onMarkRead: (String) -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Filled.Notifications, contentDescription = null, tint = colors.primary)
-                Text(
-                    text = "Alerts (${alerts.count { !it.read }} unread)",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                )
-            }
-            if (alerts.isEmpty()) {
-                Text(
-                    text = "You're all caught up — no alerts right now.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 20.dp),
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.heightIn(max = 380.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(alerts, key = { it.id }) { alert ->
-                        Surface(
-                            color = if (alert.read) colors.surface else colors.primaryContainer.copy(alpha = 0.55f),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, colors.outlineVariant),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = !alert.read) { onMarkRead(alert.id) },
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = alert.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = colors.onSurface,
-                                    )
-                                    if (!alert.read) {
-                                        Box(Modifier.size(8.dp).background(AccentGreen, CircleShape))
-                                    }
-                                }
-                                if (alert.body.isNotBlank()) {
-                                    Text(
-                                        text = alert.body,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -868,6 +1214,96 @@ private fun SeedsListSheet(
             }
 
             Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddShedSheet(
+    saving: Boolean,
+    serverError: String?,
+    onClearServerError: () -> Unit,
+    onDismiss: () -> Unit,
+    onSubmit: (name: String, capacity: Int, structureType: String, sections: List<String>) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var name by remember { mutableStateOf("") }
+    var capacity by remember { mutableStateOf("5000") }
+    var structureType by remember { mutableStateOf("polyhouse") }
+    var sectionsText by remember { mutableStateOf("Section A, Section B") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Add Growing Space",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            )
+            AppTextField(value = name, onValueChange = { name = it; error = null; onClearServerError() }, label = "Name (e.g., Polyhouse 1)")
+            AppTextField(
+                value = capacity,
+                onValueChange = { capacity = it.filter(Char::isDigit); error = null; onClearServerError() },
+                label = "Capacity (plants)",
+                keyboardType = KeyboardType.Number,
+            )
+            Text("Structure type", style = MaterialTheme.typography.labelLarge)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf("polyhouse" to "Polyhouse", "shade_net" to "Shade net", "shed" to "Shed").forEach { (key, label) ->
+                    FilterChip(
+                        selected = structureType == key,
+                        onClick = { structureType = key; error = null; onClearServerError() },
+                        label = { Text(label) },
+                    )
+                }
+            }
+            AppTextField(
+                value = sectionsText,
+                onValueChange = { sectionsText = it; error = null; onClearServerError() },
+                label = "Sections (comma-separated)",
+                imeAction = ImeAction.Done,
+            )
+            val displayError = error ?: serverError
+            displayError?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            PrimaryButton(
+                text = if (saving) "Saving…" else "Save growing space",
+                loading = saving,
+                enabled = !saving,
+                onClick = {
+                    val trimmedName = name.trim()
+                    val cap = capacity.toIntOrNull() ?: 0
+                    val sections = sectionsText.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                    if (trimmedName.isBlank()) {
+                        error = "Please enter a space name."
+                        return@PrimaryButton
+                    }
+                    if (cap <= 0) {
+                        error = "Capacity must be greater than zero."
+                        return@PrimaryButton
+                    }
+                    if (sections.isEmpty()) {
+                        error = "Add at least one section name."
+                        return@PrimaryButton
+                    }
+                    if (sections.distinctBy { it.lowercase() }.size != sections.size) {
+                        error = "Section names must be unique."
+                        return@PrimaryButton
+                    }
+                    onSubmit(trimmedName, cap, structureType, sections)
+                },
+            )
+            Spacer(Modifier.height(16.dp))
         }
     }
 }

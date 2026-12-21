@@ -1,0 +1,551 @@
+package com.krishinest_ai.ui.nursery.orders
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.krishinest_ai.data.ApiResult
+import com.krishinest_ai.data.MarketplaceOrder
+import com.krishinest_ai.data.ThreadMessageItem
+import com.krishinest_ai.ui.components.AppTextField
+import com.krishinest_ai.ui.nursery.qr.PrintAndShareHelper
+import com.krishinest_ai.ui.theme.AccentGreen
+import com.krishinest_ai.ui.theme.Sun
+import kotlinx.coroutines.launch
+import java.text.NumberFormat
+import java.util.Locale
+
+private val IndianLocale: Locale = Locale.forLanguageTag("en-IN")
+
+@Composable
+fun OrderDetailScreen(
+    order: MarketplaceOrder,
+    isOnline: Boolean,
+    busy: Boolean,
+    onBack: () -> Unit,
+    onOpenChat: () -> Unit,
+    onUpdateStatus: (status: String, reason: String, cashCollected: Boolean, label: String, onErr: (String) -> Unit) -> Unit,
+    onAdvanceTracking: (stage: String, onErr: (String) -> Unit) -> Unit,
+    onFetchPdf: suspend (orderId: String, isInvoice: Boolean) -> ApiResult<ByteArray>,
+) {
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val nf = NumberFormat.getNumberInstance(IndianLocale)
+
+    var cashCollected by remember(order.id) { mutableStateOf(order.paymentStatus == "paid") }
+    var actionError by remember { mutableStateOf<String?>(null) }
+    var reasonPrompt by remember { mutableStateOf<Pair<String, String>?>(null) } // targetStatus to Title
+    var reasonText by remember { mutableStateOf("") }
+    var showHandoverConfirm by remember { mutableStateOf(false) }
+    var downloadingPdf by remember { mutableStateOf(false) }
+
+    BackHandler(onBack = onBack)
+
+    val steps = listOf("requested", "confirmed", "packed", "dispatched", "ready", "delivered")
+    val activeIdx = steps.indexOf(order.fulfilmentStage.ifBlank { order.status }).coerceAtLeast(0)
+
+    fun handlePdf(isInvoice: Boolean, printDirect: Boolean) {
+        scope.launch {
+            downloadingPdf = true
+            actionError = null
+            when (val res = onFetchPdf(order.id, isInvoice)) {
+                is ApiResult.Success -> {
+                    val fileName = "${if (isInvoice) "invoice" else "receipt"}-${order.requestCode}.pdf"
+                    if (printDirect) PrintAndShareHelper.printPdfBytes(context, fileName, res.data)
+                    else PrintAndShareHelper.shareBytes(context, fileName, "application/pdf", res.data, "Save or share PDF")
+                }
+                is ApiResult.Error -> actionError = res.message
+            }
+            downloadingPdf = false
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().background(colors.background)) {
+        Surface(color = colors.background, shadowElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    Text(order.requestCode, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Row {
+                    IconButton(onClick = { handlePdf(isInvoice = false, printDirect = true) }, enabled = !downloadingPdf) {
+                        Icon(Icons.Filled.Print, "Print receipt")
+                    }
+                    IconButton(onClick = onOpenChat) { Icon(Icons.Filled.Chat, "Open chat") }
+                }
+            }
+        }
+
+        actionError?.let { err ->
+            Surface(color = colors.errorContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = RoundedCornerShape(12.dp)) {
+                Text(err, color = colors.onErrorContainer, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // [1] Status Header
+            item {
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.primaryContainer), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Status: ${order.fulfilmentStage.ifBlank { order.status }.replaceFirstChar(Char::uppercase)}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                        if (order.invoiceNumber.isNotBlank()) {
+                            Text("Invoice: ${order.invoiceNumber}", style = MaterialTheme.typography.labelSmall, color = colors.onPrimaryContainer)
+                        }
+                    }
+                }
+            }
+
+            // [2] Vertical Timeline
+            if (order.status !in setOf("cancelled", "rejected")) {
+                item {
+                    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Fulfilment timeline", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                            steps.forEachIndexed { idx, step ->
+                                val done = idx <= activeIdx
+                                val ts = order.fulfilmentTimestamps[step]?.take(16)?.replace("T", " ").orEmpty()
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(
+                                        imageVector = if (done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                                        contentDescription = null,
+                                        tint = if (done) AccentGreen else colors.outline,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(step.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.bodyMedium, fontWeight = if (done) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f))
+                                    if (ts.isNotBlank()) Text(ts, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // [3] Farmer Contact
+            item {
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Farmer", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                        Text("${order.farmerName} · ${order.phone}", style = MaterialTheme.typography.bodyMedium)
+                        if (order.address.isNotBlank()) Text("Delivery address: ${order.address}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${order.phone}"))) }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Icon(Icons.Filled.Call, null, Modifier.size(16.dp)); Text(" Call") }
+                            OutlinedButton(
+                                onClick = {
+                                    val digits = order.phone.filter(Char::isDigit)
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits"))) }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("WhatsApp") }
+                            OutlinedButton(onClick = onOpenChat, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Filled.Chat, null, Modifier.size(16.dp))
+                                Text(if (order.nurseryUnread > 0) " (${order.nurseryUnread})" else " Chat")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // [4] Items + [5] Payment Card
+            item {
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Order items & Payment", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                        Text("${order.crop} (${order.variety}) · ${order.quantity} ${order.unit} (${nf.format(order.plants)} plants)", style = MaterialTheme.typography.bodyMedium)
+                        Text("Total: Rs ${nf.format(order.totalAmount.toLong())}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                        Text("Payment option: ${if (order.paymentOption == "online") "Online" else "Pay at nursery"}", style = MaterialTheme.typography.bodySmall)
+                        Text("Payment status: ${order.paymentStatus.replace("_", " ").uppercase()}", style = MaterialTheme.typography.labelLarge, color = if (order.paymentStatus == "paid") AccentGreen else Sun)
+                        if (order.paymentReference.isNotBlank()) Text("Ref: ${order.paymentReference}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        if (order.refundReference.isNotBlank()) Text("Refund ref: ${order.refundReference} (${order.refundReason})", style = MaterialTheme.typography.labelSmall, color = colors.error)
+                        if (order.status == "ready" && order.paymentStatus != "paid" && order.paymentStatus != "refunded") {
+                            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Cash collected at handover?", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                                Switch(checked = cashCollected, onCheckedChange = { cashCollected = it })
+                            }
+                        }
+                    }
+                }
+            }
+
+            // [7] Notes / Reasons
+            if (order.notes.isNotBlank() || order.rejectionReason.isNotBlank() || order.cancellationReason.isNotBlank()) {
+                item {
+                    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant)) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (order.notes.isNotBlank()) Text("Farmer note: ${order.notes}", style = MaterialTheme.typography.bodySmall)
+                            if (order.rejectionReason.isNotBlank()) Text("Decline reason: ${order.rejectionReason}", style = MaterialTheme.typography.bodySmall, color = colors.error)
+                            if (order.cancellationReason.isNotBlank()) Text("Cancellation reason: ${order.cancellationReason}", style = MaterialTheme.typography.bodySmall, color = colors.error)
+                        }
+                    }
+                }
+            }
+
+            // [9] Receipt & Invoice PDFs
+            item {
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Documents (PDF)", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(onClick = { handlePdf(isInvoice = false, printDirect = false) }, enabled = isOnline && !downloadingPdf, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Filled.PictureAsPdf, null, Modifier.size(16.dp)); Text(" Receipt")
+                            }
+                            OutlinedButton(
+                                onClick = { handlePdf(isInvoice = true, printDirect = false) },
+                                enabled = isOnline && !downloadingPdf && order.status != "requested",
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Filled.Share, null, Modifier.size(16.dp)); Text(" Invoice")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Sticky Status Bar
+        if (order.status in setOf("requested", "confirmed", "ready")) {
+            Surface(color = colors.surface, shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (order.status == "ready") {
+                        Text("Delivering deducts ${nf.format(order.plants)} plants from batch stock.", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    }
+                    when (order.status) {
+                        "requested" -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = { reasonText = ""; reasonPrompt = "rejected" to "Decline order?" },
+                                enabled = isOnline && !busy,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            ) { Text("Decline", color = colors.error) }
+                            Button(
+                                onClick = { onUpdateStatus("confirmed", "", false, "Order accepted!") { actionError = it } },
+                                enabled = isOnline && !busy,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            ) { Text("Accept order", fontWeight = FontWeight.Bold) }
+                        }
+                        "confirmed" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { reasonText = ""; reasonPrompt = "cancelled" to "Cancel order?" },
+                                enabled = isOnline && !busy,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text("Cancel", color = colors.error) }
+                            val stage = order.fulfilmentStage
+                            if (stage !in setOf("packed", "dispatched")) {
+                                OutlinedButton(
+                                    onClick = { onAdvanceTracking("packed") { actionError = it } },
+                                    enabled = isOnline && !busy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                ) { Text("Packed") }
+                            } else if (stage == "packed") {
+                                OutlinedButton(
+                                    onClick = { onAdvanceTracking("dispatched") { actionError = it } },
+                                    enabled = isOnline && !busy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                ) { Text("Dispatched") }
+                            }
+                            Button(
+                                onClick = { onUpdateStatus("ready", "", false, "Order marked ready!") { actionError = it } },
+                                enabled = isOnline && !busy,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            ) { Text("Mark ready", fontWeight = FontWeight.Bold) }
+                        }
+                        "ready" -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = { reasonText = ""; reasonPrompt = "cancelled" to "Cancel order?" },
+                                enabled = isOnline && !busy,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text("Cancel", color = colors.error) }
+                            Button(
+                                onClick = { showHandoverConfirm = true },
+                                enabled = isOnline && !busy,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            ) { Text("Complete handover", fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    reasonPrompt?.let { (targetStatus, title) ->
+        AlertDialog(
+            onDismissRequest = { reasonPrompt = null },
+            title = { Text(title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (order.paymentStatus == "paid") {
+                        Text("This order was paid online. Refund will be started automatically.", color = colors.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    AppTextField(value = reasonText, onValueChange = { reasonText = it }, label = "Reason (required)")
+                }
+            },
+            dismissButton = { TextButton(onClick = { reasonPrompt = null }) { Text("Back") } },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val cleaned = reasonText.trim()
+                        if (cleaned.isBlank()) return@TextButton
+                        reasonPrompt = null
+                        onUpdateStatus(targetStatus, cleaned, false, "Order $targetStatus.") { actionError = it }
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                ) { Text("Confirm", fontWeight = FontWeight.Bold) }
+            },
+        )
+    }
+
+    if (showHandoverConfirm) {
+        AlertDialog(
+            onDismissRequest = { showHandoverConfirm = false },
+            title = { Text("Complete handover?") },
+            text = {
+                Text(
+                    if (order.paymentStatus == "paid") {
+                        "Online payment is already captured. Completing handover deducts ${order.plants} plants from batch stock."
+                    } else if (cashCollected) {
+                        "Payment will be recorded as cash collected and ${order.plants} plants will be deducted from stock."
+                    } else {
+                        "Mark order delivered now (without recording cash collected)?"
+                    },
+                )
+            },
+            dismissButton = { TextButton(onClick = { showHandoverConfirm = false }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showHandoverConfirm = false
+                        onUpdateStatus("delivered", "", cashCollected, "Handover completed!") { actionError = it }
+                    },
+                ) { Text("Deliver order", fontWeight = FontWeight.Bold) }
+            },
+        )
+    }
+}
+
+@Composable
+fun ThreadChatScreen(
+    title: String,
+    subtitle: String,
+    isPlantRequest: Boolean,
+    threadId: String,
+    onLoadMessages: suspend (Boolean, String) -> ApiResult<List<ThreadMessageItem>>,
+    onSendMessage: suspend (Boolean, String, String, List<String>) -> ApiResult<ThreadMessageItem>,
+    onUploadPhoto: suspend (String, String, ByteArray) -> ApiResult<String>,
+    onBack: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var messages by remember { mutableStateOf<List<ThreadMessageItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var sending by remember { mutableStateOf(false) }
+    var inputText by remember { mutableStateOf("") }
+    var attachedPhotoIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(onBack = onBack)
+
+    LaunchedEffect(threadId) {
+        loading = true
+        when (val res = onLoadMessages(isPlantRequest, threadId)) {
+            is ApiResult.Success -> messages = res.data
+            is ApiResult.Error -> error = res.message
+        }
+        loading = false
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+            val name = runCatching {
+                context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (c.moveToFirst() && idx >= 0) c.getString(idx) else "chat.jpg"
+                }
+            }.getOrNull() ?: "chat.jpg"
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (bytes != null && bytes.isNotEmpty()) {
+                when (val res = onUploadPhoto(name, mime, bytes)) {
+                    is ApiResult.Success -> attachedPhotoIds = (attachedPhotoIds + res.data).distinct().take(4)
+                    is ApiResult.Error -> error = res.message
+                }
+            }
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().background(colors.background).imePadding()) {
+        Surface(color = colors.background, shadowElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                Column {
+                    Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    Text(subtitle, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                }
+            }
+        }
+
+        error?.let {
+            Surface(color = colors.errorContainer, modifier = Modifier.fillMaxWidth().padding(8.dp), shape = RoundedCornerShape(10.dp)) {
+                Text(it, color = colors.onErrorContainer, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+            }
+        }
+
+        if (loading) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (messages.isEmpty()) {
+                    item { Text("No messages yet. Say hello to $subtitle!", color = colors.onSurfaceVariant) }
+                } else {
+                    items(messages, key = { it.id }) { m ->
+                        val mine = m.senderRole == "nursery"
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+                            Surface(
+                                color = if (mine) colors.primary else colors.surfaceVariant,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.widthIn(max = 280.dp),
+                            ) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(m.senderLabel, style = MaterialTheme.typography.labelSmall, color = if (mine) colors.onPrimary.copy(alpha = 0.8f) else colors.primary)
+                                    if (m.body.isNotBlank()) Text(m.body, style = MaterialTheme.typography.bodyMedium, color = if (mine) colors.onPrimary else colors.onSurface)
+                                    if (m.photoFileIds.isNotEmpty()) {
+                                        Text("${m.photoFileIds.size} photo attached", style = MaterialTheme.typography.labelSmall, color = if (mine) colors.onPrimary else colors.primary)
+                                    }
+                                    Text(m.createdAt.take(16).replace("T", " "), style = MaterialTheme.typography.labelSmall, color = if (mine) colors.onPrimary.copy(alpha = 0.7f) else colors.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Surface(color = colors.surface, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                if (attachedPhotoIds.isNotEmpty()) {
+                    Text("${attachedPhotoIds.size} photo ready to send", style = MaterialTheme.typography.labelSmall, color = colors.primary, modifier = Modifier.padding(bottom = 4.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    IconButton(onClick = { runCatching { photoPicker.launch("image/*") } }) {
+                        Icon(Icons.Filled.AttachFile, "Attach photo")
+                    }
+                    AppTextField(value = inputText, onValueChange = { inputText = it; error = null }, label = "Write a message…", modifier = Modifier.weight(1f))
+                    Surface(color = colors.primary, shape = CircleShape) {
+                        IconButton(
+                            enabled = !sending && (inputText.isNotBlank() || attachedPhotoIds.isNotEmpty()),
+                            onClick = {
+                                val text = inputText.trim()
+                                val photos = attachedPhotoIds
+                                scope.launch {
+                                    sending = true
+                                    when (val res = onSendMessage(isPlantRequest, threadId, text, photos)) {
+                                        is ApiResult.Success -> {
+                                            messages = messages + res.data
+                                            inputText = ""
+                                            attachedPhotoIds = emptyList()
+                                        }
+                                        is ApiResult.Error -> error = res.message
+                                    }
+                                    sending = false
+                                }
+                            },
+                        ) {
+                            if (sending) CircularProgressIndicator(Modifier.size(18.dp), color = colors.onPrimary, strokeWidth = 2.dp)
+                            else Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = colors.onPrimary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

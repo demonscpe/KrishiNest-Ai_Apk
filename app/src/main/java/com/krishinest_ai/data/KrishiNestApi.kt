@@ -1,6 +1,7 @@
 package com.krishinest_ai.data
 
 import com.krishinest_ai.BuildConfig
+import com.krishinest_ai.backend.BackendConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -251,48 +252,63 @@ class KrishiNestApi(
         body: JSONObject? = null,
         parse: (String) -> T,
     ): ApiResult<T> = withContext(Dispatchers.IO) {
-        var connection: HttpURLConnection? = null
-        try {
-            val url = URL("$apiBase$path")
-            connection = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = method
-                connectTimeout = 10_000
-                readTimeout = 15_000
-                setRequestProperty("Accept", "application/json")
-                if (!bearerToken.isNullOrBlank()) {
-                    setRequestProperty("Authorization", "Bearer $bearerToken")
-                }
-                if (body != null) {
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                    outputStream.use { out ->
-                        out.write(body.toString().toByteArray(Charsets.UTF_8))
+        val candidates = if (baseUrl == BuildConfig.API_BASE_URL.trimEnd('/')) {
+            BackendConfig.candidateBaseUrls()
+        } else {
+            listOf(baseUrl)
+        }
+        var lastError: IOException? = null
+        for (host in candidates) {
+            var connection: HttpURLConnection? = null
+            try {
+                val url = URL("$host/api/v1$path")
+                connection = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = method
+                    connectTimeout = 2_000
+                    readTimeout = 10_000
+                    setRequestProperty("Accept", "application/json")
+                    if (!bearerToken.isNullOrBlank()) {
+                        setRequestProperty("Authorization", "Bearer $bearerToken")
+                    }
+                    if (body != null) {
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                        outputStream.use { out ->
+                            out.write(body.toString().toByteArray(Charsets.UTF_8))
+                        }
                     }
                 }
-            }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val code = connection.responseCode
+                BackendConfig.markWorking(host)
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
 
-            if (code in 200..299) {
-                ApiResult.Success(parse(text))
-            } else {
-                parseError(code, text)
+                return@withContext if (code in 200..299) {
+                    ApiResult.Success(parse(text))
+                } else {
+                    parseError(code, text)
+                }
+            } catch (io: IOException) {
+                lastError = io
+            } catch (e: Exception) {
+                return@withContext ApiResult.Error(
+                    message = e.message ?: "Unexpected error occurred.",
+                    code = "client_error",
+                )
+            } finally {
+                connection?.disconnect()
             }
-        } catch (_: IOException) {
-            ApiResult.Error(
-                message = "Unable to reach server at $baseUrl. Confirm the FastAPI backend is running.",
-                code = "network_error",
-                isNetworkError = true,
-            )
-        } catch (e: Exception) {
-            ApiResult.Error(
-                message = e.message ?: "Unexpected error occurred.",
-                code = "client_error",
-            )
-        } finally {
-            connection?.disconnect()
         }
+        val detail = lastError?.localizedMessage?.takeIf { it.isNotBlank() }
+        ApiResult.Error(
+            message = if (detail != null) {
+                "Unable to reach FastAPI backend ($detail)."
+            } else {
+                "Unable to reach server at $baseUrl. Confirm the FastAPI backend is running."
+            },
+            code = "network_error",
+            isNetworkError = true,
+        )
     }
 
     private fun parseError(statusCode: Int, responseText: String): ApiResult.Error {

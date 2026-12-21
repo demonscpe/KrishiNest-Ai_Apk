@@ -31,11 +31,15 @@ android {
         val apiBaseUrl = (project.findProperty("apiBaseUrl") as String?)
             ?.takeIf { it.isNotBlank() }
             ?: androidEnv.getProperty("API_BASE_URL")?.takeIf { it.isNotBlank() }
-            ?: "http://10.0.2.2:8000"
+            ?: "http://10.0.2.2:8001"
+        val apiBaseUrlDevice = androidEnv.getProperty("API_BASE_URL_DEVICE")
+            ?.takeIf { it.isNotBlank() }
+            ?: apiBaseUrl
         val firebaseProjectId = androidEnv.getProperty("FIREBASE_PROJECT_ID")
             ?.takeIf { it.isNotBlank() }
             ?: "krishinest-ai"
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+        buildConfigField("String", "API_BASE_URL_DEVICE", "\"$apiBaseUrlDevice\"")
         buildConfigField("String", "FIREBASE_PROJECT_ID", "\"$firebaseProjectId\"")
     }
 
@@ -62,6 +66,7 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.compose.runtime)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.ui)

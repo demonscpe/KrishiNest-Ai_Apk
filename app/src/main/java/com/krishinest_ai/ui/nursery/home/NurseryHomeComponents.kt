@@ -18,10 +18,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,15 +45,14 @@ import androidx.compose.material.icons.filled.Umbrella
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.WbSunny
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -60,6 +61,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,102 +98,129 @@ internal fun NurseryHomeTopBar(
     verified: Boolean,
     isOnline: Boolean,
     unreadAlerts: Int,
-    applyTopInset: Boolean = true,
     onOpenAlerts: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
         color = colors.background,
-        shadowElevation = 2.dp,
+        shadowElevation = 0.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (applyTopInset) Modifier.statusBarsPadding() else Modifier)
-                .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .heightIn(min = 56.dp)
+                    .padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = nurseryName.ifBlank { "My Nursery" },
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = colors.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (verified) {
-                    Icon(
-                        imageVector = Icons.Filled.Verified,
-                        contentDescription = "Verified",
-                        tint = AccentGreen,
-                        modifier = Modifier.size(20.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                ) {
+                    Text(
+                        text = nurseryName.ifBlank { "My Nursery" },
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = colors.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (!isOnline) {
-                    Surface(
-                        color = colors.surfaceVariant,
-                        shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.dp, colors.outlineVariant),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.CloudOff,
-                                contentDescription = "Offline",
-                                tint = colors.onSurfaceVariant,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = "Offline",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-                // Sync dot: green online / grey offline
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .background(
-                            color = if (isOnline) AccentGreen else colors.onSurfaceVariant.copy(alpha = 0.55f),
-                            shape = CircleShape,
-                        ),
-                )
-                IconButton(onClick = onOpenAlerts, modifier = Modifier.size(48.dp)) {
-                    BadgedBox(
-                        badge = {
-                            if (unreadAlerts > 0) {
-                                Badge(containerColor = colors.error) {
-                                    Text(unreadAlerts.coerceAtMost(99).toString())
-                                }
-                            }
-                        },
-                    ) {
+                    if (verified) {
                         Icon(
-                            imageVector = Icons.Filled.Notifications,
-                            contentDescription = "Alerts",
-                            tint = colors.onBackground,
+                            imageVector = Icons.Filled.Verified,
+                            contentDescription = "Verified",
+                            tint = AccentGreen,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!isOnline) {
+                        Surface(
+                            color = colors.surfaceVariant,
+                            shape = RoundedCornerShape(20.dp),
+                            border = BorderStroke(1.dp, colors.outlineVariant),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CloudOff,
+                                    contentDescription = "Offline",
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = "Offline",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+
+                    // Sync dot: green online / grey offline
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .background(
+                                color = if (isOnline) AccentGreen else colors.onSurfaceVariant.copy(alpha = 0.55f),
+                                shape = CircleShape,
+                            ),
+                    )
+
+                    // Bell button with unclipped unread badge
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onOpenAlerts),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Notifications,
+                            contentDescription = "Notifications",
+                            tint = colors.onBackground,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        if (unreadAlerts > 0) {
+                            Surface(
+                                color = colors.error,
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = (-5).dp, y = 7.dp)
+                                    .widthIn(min = 18.dp)
+                                    .height(18.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = if (unreadAlerts > 99) "99+" else unreadAlerts.toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.onError,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.65f))
         }
     }
 }
@@ -275,7 +306,10 @@ internal fun VerificationBanner(
 
 /** [3] WEATHER STRIP (hidden if nursery has no location) */
 @Composable
-internal fun WeatherStrip(weather: WeatherSummary) {
+internal fun WeatherStrip(
+    weather: WeatherSummary,
+    onClick: () -> Unit = {},
+) {
     val colors = MaterialTheme.colorScheme
     val isRainy = weather.rainChancePercent >= 40
     val rainLine = buildString {
@@ -286,6 +320,7 @@ internal fun WeatherStrip(weather: WeatherSummary) {
     }
 
     Card(
+        onClick = onClick,
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = colors.primaryContainer),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
@@ -550,6 +585,7 @@ internal fun NeedsAttentionCard(
 internal fun TodayOrderCard(
     order: MarketplaceOrder,
     isOnline: Boolean,
+    isUpdating: Boolean = false,
     onAccept: () -> Unit,
     onDecline: () -> Unit,
     onClick: () -> Unit,
@@ -563,6 +599,7 @@ internal fun TodayOrderCard(
     }
     val statusLabel = order.status.replaceFirstChar(Char::uppercase)
     val cropText = order.crop.ifBlank { "Order" }
+    var confirmDecline by remember { mutableStateOf(false) }
 
     Card(
         onClick = onClick,
@@ -593,29 +630,64 @@ internal fun TodayOrderCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(
                         onClick = onAccept,
-                        enabled = isOnline,
+                        enabled = isOnline && !isUpdating,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) {
-                        Text("Accept", fontWeight = FontWeight.SemiBold)
+                        if (isUpdating) {
+                            CircularProgressIndicator(
+                                color = colors.onPrimary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else {
+                            Text("Accept", fontWeight = FontWeight.SemiBold)
+                        }
                     }
                     OutlinedButton(
-                        onClick = onDecline,
-                        enabled = isOnline,
+                        onClick = { confirmDecline = true },
+                        enabled = isOnline && !isUpdating,
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, if (isOnline) colors.outline else colors.outlineVariant),
+                        border = BorderStroke(1.dp, if (isOnline && !isUpdating) colors.outline else colors.outlineVariant),
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) {
                         Text(
                             text = "Decline",
-                            color = if (isOnline) colors.error else colors.onSurfaceVariant,
+                            color = if (isOnline && !isUpdating) colors.error else colors.onSurfaceVariant,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
                 }
+                if (!isOnline) {
+                    Text(
+                        text = "Connect to internet to Accept or Decline",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
             }
         }
+    }
+
+    if (confirmDecline) {
+        AlertDialog(
+            onDismissRequest = { confirmDecline = false },
+            title = { Text("Decline order ${order.requestCode}?") },
+            text = { Text("Decline ${nf.format(order.quantity)} $unitLabel of $cropText from ${order.farmerName}?") },
+            dismissButton = {
+                TextButton(onClick = { confirmDecline = false }) { Text("Cancel") }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDecline = false
+                        onDecline()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                ) { Text("Decline", fontWeight = FontWeight.Bold) }
+            },
+        )
     }
 }
 

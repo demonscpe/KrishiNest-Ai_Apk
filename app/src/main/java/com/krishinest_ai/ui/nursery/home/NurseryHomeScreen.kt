@@ -1,23 +1,38 @@
 package com.krishinest_ai.ui.nursery.home
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.krishinest_ai.R
 import com.krishinest_ai.data.NurseryHomeState
+import com.krishinest_ai.ui.nursery.schemes.SchemeEvaluationResult
+import com.krishinest_ai.ui.theme.AccentGreen
 
 /**
  * Nursery Home tab (first tab of the Nursery bottom bar).
@@ -27,13 +42,20 @@ import com.krishinest_ai.data.NurseryHomeState
 @Composable
 fun NurseryHomeScreen(
     state: NurseryHomeState,
-    applyTopInset: Boolean = true,
+    schemeEvaluation: SchemeEvaluationResult? = null,
+    successBannerKind: String? = null,
+    isDark: Boolean = false,
+    onDismissSuccessBanner: () -> Unit = {},
     onRefresh: () -> Unit,
     onOpenAlerts: () -> Unit,
     onOpenBatches: () -> Unit,
     onOpenOrders: (initialFilter: Int) -> Unit,
+    onOpenListings: () -> Unit = {},
     onOpenProfile: () -> Unit,
     onOpenSeeds: () -> Unit,
+    onOpenIssues: () -> Unit = {},
+    onOpenSchemes: (schemeId: String?) -> Unit = {},
+    onOpenAddSpace: () -> Unit = {},
     onOpenAddBatch: () -> Unit,
     onOpenAddSeed: () -> Unit,
     onOpenTool: (toolName: String) -> Unit,
@@ -47,15 +69,57 @@ fun NurseryHomeScreen(
             .fillMaxSize()
             .background(colors.background),
     ) {
-        // FIXED TOP BAR: Nursery name + Verified tick | Offline chip + Sync dot + Bell badge
+        // FIXED TOP BAR: Always pinned at top edge, clean spacing & unclipped bell badge
         NurseryHomeTopBar(
             nurseryName = state.nurseryName,
             verified = state.verified,
             isOnline = state.isOnline,
             unreadAlerts = state.unreadAlertsCount,
-            applyTopInset = applyTopInset,
             onOpenAlerts = onOpenAlerts,
         )
+
+        AnimatedVisibility(visible = successBannerKind != null) {
+            Surface(
+                color = AccentGreen.copy(alpha = if (isDark) 0.24f else 0.14f),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = AccentGreen,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = stringResource(
+                            if (successBannerKind == "register") {
+                                R.string.register_success
+                            } else {
+                                R.string.login_success
+                            },
+                        ),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.onBackground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onDismissSuccessBanner, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.dismiss),
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
 
         PullToRefreshBox(
             isRefreshing = state.isRefreshing,
@@ -91,7 +155,10 @@ fun NurseryHomeScreen(
                 val weather = state.weather
                 if (state.latitude != null && state.longitude != null && weather != null) {
                     item {
-                        WeatherStrip(weather = weather)
+                        WeatherStrip(
+                            weather = weather,
+                            onClick = { onOpenTool("Weather") },
+                        )
                     }
                 }
 
@@ -130,7 +197,7 @@ fun NurseryHomeScreen(
                                     "orders" -> onOpenOrders(0)
                                     "batches" -> onOpenBatches()
                                     "seeds" -> onOpenSeeds()
-                                    else -> onOpenProfile()
+                                    else -> onOpenIssues()
                                 }
                             },
                         )
@@ -162,6 +229,7 @@ fun NurseryHomeScreen(
                         TodayOrderCard(
                             order = order,
                             isOnline = state.isOnline,
+                            isUpdating = state.updatingOrderId == order.id,
                             onAccept = { onAcceptOrder(order.id) },
                             onDecline = { onDeclineOrder(order.id) },
                             onClick = { onOpenOrders(if (order.status == "confirmed") 1 else 0) },
@@ -189,8 +257,8 @@ fun NurseryHomeScreen(
                     item {
                         HomeEmptyCard(
                             message = "Add your first growing space",
-                            ctaLabel = "+ Create batch",
-                            onCta = onOpenAddBatch,
+                            ctaLabel = "+ Add growing space",
+                            onCta = onOpenAddSpace,
                         )
                     }
                 } else {
@@ -222,7 +290,54 @@ fun NurseryHomeScreen(
                     }
                 }
 
-                // [11] FOOTER (shown when offline)
+                // [11] EXTRA LIVE-DATA INSIGHTS (business summary, batch pipeline, listings, seeds, open issues)
+                item {
+                    OrderRevenueSummaryCard(
+                        orders = state.allOrders,
+                        listings = state.listings,
+                        onOpenOrders = { onOpenOrders(0) },
+                        onOpenListings = onOpenListings,
+                    )
+                }
+                if (state.batches.any { !it.isSample && it.status == "active" }) {
+                    item {
+                        BatchStageBreakdownCard(
+                            batches = state.batches,
+                            onOpenBatches = onOpenBatches,
+                        )
+                    }
+                }
+                if (state.listings.isNotEmpty()) {
+                    item {
+                        ActiveListingsSnapshotCard(
+                            listings = state.listings,
+                            onSeeAll = onOpenListings,
+                        )
+                    }
+                }
+                item {
+                    SeedHealthSummaryCard(
+                        seeds = state.seeds,
+                        onOpenSeeds = onOpenSeeds,
+                        onAddSeed = onOpenAddSeed,
+                    )
+                }
+                if (state.issues.any { it.status == "open" }) {
+                    item {
+                        OpenIssuesCard(
+                            issues = state.issues,
+                            onOpenProfile = onOpenIssues,
+                        )
+                    }
+                }
+                item {
+                    HorticultureSchemesHomeCard(
+                        evaluation = schemeEvaluation,
+                        onOpenScheme = onOpenSchemes,
+                    )
+                }
+
+                // [12] FOOTER (shown when offline)
                 if (!state.isOnline) {
                     item {
                         Text(

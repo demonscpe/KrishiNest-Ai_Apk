@@ -2,6 +2,8 @@ package com.krishinest_ai
 
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -92,7 +94,11 @@ class MainActivity : FragmentActivity() {
                 onDispose {}
             }
 
-            CompositionLocalProvider(LocalContext provides localizedCtx) {
+            CompositionLocalProvider(
+                LocalContext provides localizedCtx,
+                LocalActivityResultRegistryOwner provides this@MainActivity,
+                LocalOnBackPressedDispatcherOwner provides this@MainActivity,
+            ) {
                 KrishiNest_AiTheme(darkTheme = isDark) {
                     val navController = rememberNavController()
 

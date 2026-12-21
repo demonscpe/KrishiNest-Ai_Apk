@@ -105,6 +105,48 @@ class SessionStore(context: Context) {
             prefs.edit().putString(KEY_THEME_MODE, value).apply()
         }
 
+    var lowDataMode: Boolean
+        get() = prefs.getBoolean(KEY_LOW_DATA_MODE, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_LOW_DATA_MODE, value).apply()
+        }
+
+    var notifMaster: Boolean
+        get() = prefs.getBoolean(KEY_NOTIF_MASTER, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_NOTIF_MASTER, value).apply()
+        }
+
+    var notifOrders: Boolean
+        get() = prefs.getBoolean(KEY_NOTIF_ORDERS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_NOTIF_ORDERS, value).apply()
+        }
+
+    var notifMessages: Boolean
+        get() = prefs.getBoolean(KEY_NOTIF_MESSAGES, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_NOTIF_MESSAGES, value).apply()
+        }
+
+    var notifLowStock: Boolean
+        get() = prefs.getBoolean(KEY_NOTIF_LOW_STOCK, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_NOTIF_LOW_STOCK, value).apply()
+        }
+
+    var notifAlerts: Boolean
+        get() = prefs.getBoolean(KEY_NOTIF_ALERTS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_NOTIF_ALERTS, value).apply()
+        }
+
+    var customBackendUrl: String
+        get() = prefs.getString(KEY_CUSTOM_BACKEND_URL, "") ?: ""
+        set(value) {
+            prefs.edit().putString(KEY_CUSTOM_BACKEND_URL, value.trim().trimEnd('/')).apply()
+        }
+
     private fun getOrCreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
@@ -161,5 +203,12 @@ class SessionStore(context: Context) {
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
         private const val KEY_NURSERY_PENDING_REVIEW = "nursery_pending_review"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_LOW_DATA_MODE = "low_data_mode"
+        private const val KEY_NOTIF_MASTER = "notif_master"
+        private const val KEY_NOTIF_ORDERS = "notif_orders"
+        private const val KEY_NOTIF_MESSAGES = "notif_messages"
+        private const val KEY_NOTIF_LOW_STOCK = "notif_low_stock"
+        private const val KEY_NOTIF_ALERTS = "notif_alerts"
+        private const val KEY_CUSTOM_BACKEND_URL = "custom_backend_url"
     }
 }
