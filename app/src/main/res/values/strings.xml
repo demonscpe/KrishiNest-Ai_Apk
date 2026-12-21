@@ -31,7 +31,6 @@
     <string name="welcome_subtitle">Smart nurseries, healthy seedlings, traceable from seed to farm.</string>
     <string name="login_button">Login</string>
     <string name="create_account">Create account</string>
-    <string name="continue_as_guest">Continue as guest ›</string>
 
     <!-- Login -->
     <string name="welcome_back">Welcome back</string>
@@ -127,7 +126,7 @@
     <string name="nursery_success_body">Your nursery is under review and will get the Verified badge after approval.</string>
     <string name="go_to_dashboard">Go to dashboard</string>
 
-    <!-- Guest marketplace -->
+    <!-- Marketplace -->
     <string name="marketplace_title">Explore marketplace</string>
     <string name="tab_seedlings">Seedlings</string>
     <string name="tab_nurseries">Nurseries</string>
@@ -138,7 +137,6 @@
     <string name="plants_available">%1$d available</string>
     <string name="empty_listings">No published seedling listings yet.</string>
     <string name="empty_nurseries">No nurseries listed yet.</string>
-    <string name="guest_cta">Sign in to order</string>
 
     <!-- Role homes -->
     <string name="farmer_home_title">Farmer Home</string>

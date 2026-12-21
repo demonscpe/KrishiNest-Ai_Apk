@@ -31,7 +31,6 @@
     <string name="welcome_subtitle">స్మార్ట్ నర్సరీలు, ఆరోగ్యకరమైన మొక్కలు, విత్తనం నుండి పొలం వరకు ట్రేసబిలిటీ.</string>
     <string name="login_button">లాగిన్</string>
     <string name="create_account">ఖాతా సృష్టించండి</string>
-    <string name="continue_as_guest">అతిథిగా కొనసాగండి ›</string>
 
     <!-- Login -->
     <string name="welcome_back">మళ్ళీ స్వాగతం</string>
@@ -127,7 +126,7 @@
     <string name="nursery_success_body">మీ నర్సరీ సమీక్షలో ఉంది. ఆమోదం తర్వాత ధృవీకరించబడిన (Verified) బ్యాడ్జ్ వస్తుంది.</string>
     <string name="go_to_dashboard">డ్యాష్‌బోర్డ్‌కు వెళ్లండి</string>
 
-    <!-- Guest marketplace -->
+    <!-- Marketplace -->
     <string name="marketplace_title">మార్కెట్‌ప్లేస్ చూడండి</string>
     <string name="tab_seedlings">మొక్కలు</string>
     <string name="tab_nurseries">నర్సరీలు</string>
@@ -138,7 +137,6 @@
     <string name="plants_available">%1$d అందుబాటులో</string>
     <string name="empty_listings">ఇంకా మొక్కల లిస్టింగ్‌లు లేవు.</string>
     <string name="empty_nurseries">ఇంకా నర్సరీలు లేవు.</string>
-    <string name="guest_cta">ఆర్డర్ చేయడానికి లాగిన్</string>
 
     <!-- Role homes -->
     <string name="farmer_home_title">రైతు హోమ్</string>

@@ -30,6 +30,7 @@ import com.krishinest_ai.ui.auth.RoleSelectScreen
 import com.krishinest_ai.ui.guest.GuestMarketplaceScreen
 import com.krishinest_ai.ui.home.RoleHomeScreen
 import com.krishinest_ai.ui.home.UnsupportedRoleScreen
+import com.krishinest_ai.ui.nursery.NurseryShell
 import com.krishinest_ai.ui.onboarding.OnboardingScreen
 import com.krishinest_ai.ui.session.BiometricHelper
 import com.krishinest_ai.ui.session.SessionViewModel
@@ -193,9 +194,6 @@ class MainActivity : FragmentActivity() {
                                     vm.clearMessages()
                                     navController.navigate("role_select")
                                 },
-                                onContinueAsGuest = {
-                                    navController.navigate("marketplace_guest")
-                                },
                             )
                         }
 
@@ -318,20 +316,15 @@ class MainActivity : FragmentActivity() {
                             )
                         }
 
-                        composable("marketplace_guest") {
+                        composable("marketplace") {
                             GuestMarketplaceScreen(
                                 isOnline = isOnline,
                                 isLoading = state.listingsLoading,
                                 errorMessage = state.listingsError,
                                 listings = state.listings,
                                 nurseries = state.nurseries,
-                                isGuest = !state.hasStoredSession,
                                 onLoad = vm::loadMarketplace,
                                 onBack = { navController.popBackStack() },
-                                onSignInClick = {
-                                    vm.clearMessages()
-                                    navController.navigate("login")
-                                },
                             )
                         }
 
@@ -354,7 +347,7 @@ class MainActivity : FragmentActivity() {
                                 onTriggerBiometricUnlock = ::triggerBiometric,
                                 onRefreshProfile = vm::refreshProfile,
                                 onDismissSuccessBanner = vm::dismissSuccessBanner,
-                                onBrowseMarketplace = { navController.navigate("marketplace_guest") },
+                                onBrowseMarketplace = { navController.navigate("marketplace") },
                                 onSignOut = {
                                     vm.logout()
                                     navigateToDest(Dest.Welcome)
@@ -363,25 +356,15 @@ class MainActivity : FragmentActivity() {
                         }
 
                         composable("nursery_home") {
-                            RoleHomeScreen(
-                                isNursery = true,
-                                email = state.email,
-                                displayName = state.displayName,
-                                profile = state.profile,
-                                profileRefreshing = state.profileRefreshing,
-                                successBannerKind = state.successBannerKind,
-                                nurseryPendingReview = state.nurseryPendingReview,
-                                biometricEnabled = state.biometricEnabled,
-                                requiresBiometricUnlock = state.requiresBiometricUnlock,
-                                currentLanguage = state.language,
+                            NurseryShell(
+                                sessionState = state,
+                                isOnline = isOnline,
                                 isDark = isDark,
                                 onSelectLanguage = vm::setLanguage,
                                 onToggleTheme = { vm.toggleDarkMode(isDark) },
                                 onToggleBiometric = vm::setBiometricEnabled,
                                 onTriggerBiometricUnlock = ::triggerBiometric,
-                                onRefreshProfile = vm::refreshProfile,
                                 onDismissSuccessBanner = vm::dismissSuccessBanner,
-                                onBrowseMarketplace = { navController.navigate("marketplace_guest") },
                                 onSignOut = {
                                     vm.logout()
                                     navigateToDest(Dest.Welcome)

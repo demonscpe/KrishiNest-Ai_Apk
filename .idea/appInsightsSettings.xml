@@ -13,6 +13,23 @@
             </InsightsFilterSettings>
           </value>
         </entry>
+        <entry key="Firebase Crashlytics">
+          <value>
+            <InsightsFilterSettings>
+              <option name="connection">
+                <ConnectionSetting>
+                  <option name="appId" value="com.krishinest.ai" />
+                  <option name="mobileSdkAppId" value="1:27223201625:android:d2e4d1c2249f144e57de48" />
+                  <option name="projectId" value="krishinest-ai" />
+                  <option name="projectNumber" value="27223201625" />
+                </ConnectionSetting>
+              </option>
+              <option name="signal" value="SIGNAL_UNSPECIFIED" />
+              <option name="timeIntervalDays" value="THIRTY_DAYS" />
+              <option name="visibilityType" value="ALL" />
+            </InsightsFilterSettings>
+          </value>
+        </entry>
       </map>
     </option>
   </component>

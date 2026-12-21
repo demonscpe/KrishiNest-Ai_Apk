@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +39,6 @@ fun WelcomeScreen(
     onToggleTheme: () -> Unit,
     onLogin: () -> Unit,
     onCreateAccount: () -> Unit,
-    onContinueAsGuest: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
 
@@ -117,16 +114,6 @@ fun WelcomeScreen(
                 text = stringResource(R.string.create_account),
                 onClick = onCreateAccount,
             )
-            TextButton(
-                onClick = onContinueAsGuest,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.continue_as_guest),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.primary,
-                )
-            }
         }
         Spacer(Modifier.height(8.dp))
     }

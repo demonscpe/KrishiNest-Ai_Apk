@@ -31,7 +31,6 @@
     <string name="welcome_subtitle">स्मार्ट नर्सरी, स्वस्थ पौध, बीज से खेत तक पूरी ट्रेसबिलिटी।</string>
     <string name="login_button">लॉगिन</string>
     <string name="create_account">खाता बनाएं</string>
-    <string name="continue_as_guest">अतिथि के रूप में देखें ›</string>
 
     <!-- Login -->
     <string name="welcome_back">वापसी पर स्वागत है</string>
@@ -127,7 +126,7 @@
     <string name="nursery_success_body">आपकी नर्सरी समीक्षाधीन है और स्वीकृति के बाद Verified बैज प्राप्त करेगी।</string>
     <string name="go_to_dashboard">डैशबोर्ड पर जाएं</string>
 
-    <!-- Guest marketplace -->
+    <!-- Marketplace -->
     <string name="marketplace_title">मार्केटप्लेस देखें</string>
     <string name="tab_seedlings">पौध</string>
     <string name="tab_nurseries">नर्सरियां</string>
@@ -138,7 +137,6 @@
     <string name="plants_available">%1$d उपलब्ध</string>
     <string name="empty_listings">अभी कोई प्रकाशित पौध लिस्टिंग नहीं है।</string>
     <string name="empty_nurseries">अभी कोई नर्सरी सूचीबद्ध नहीं है।</string>
-    <string name="guest_cta">ऑर्डर के लिए लॉगिन</string>
 
     <!-- Role homes -->
     <string name="farmer_home_title">किसान होम</string>

@@ -59,10 +59,8 @@ fun GuestMarketplaceScreen(
     errorMessage: String?,
     listings: List<PublicListing>,
     nurseries: List<PublicNursery>,
-    isGuest: Boolean,
     onLoad: (search: String?) -> Unit,
     onBack: () -> Unit,
-    onSignInClick: () -> Unit,
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var search by rememberSaveable { mutableStateOf("") }
@@ -183,21 +181,6 @@ fun GuestMarketplaceScreen(
                             }
                         }
                     }
-                }
-            }
-        }
-
-        if (isGuest) {
-            Surface(
-                color = colors.surface,
-                shadowElevation = 6.dp,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    PrimaryButton(
-                        text = stringResource(R.string.guest_cta),
-                        onClick = onSignInClick,
-                    )
                 }
             }
         }
