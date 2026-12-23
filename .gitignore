@@ -1,8 +1,17 @@
 *.iml
 .gradle
 /local.properties
+local.properties
 android.env
+app/google-services.json
+*.jks
+*.keystore
+keystore.properties
 backend-server/.env
+backend-server/.env.render
+backend-server/firebase-sa.json
+*firebase-adminsdk*.json
+*-service-account*.json
 backend-server/.venv/
 backend-server/**/__pycache__/
 backend-server/.pytest_cache/
@@ -17,9 +26,3 @@ backend-server/.pytest_cache/
 /captures
 .externalNativeBuild
 .cxx
-local.properties
-android.env
-backend-server/.env
-backend-server/.venv/
-backend-server/**/__pycache__/
-backend-server/.pytest_cache/

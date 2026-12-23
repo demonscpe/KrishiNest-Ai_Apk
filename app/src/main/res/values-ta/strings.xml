@@ -1,0 +1,53 @@
+<resources>
+    <string name="app_name">KrishiNest AI</string>
+    <string name="brand_name">KrishiNest AI</string>
+    <string name="splash_tagline">புத்திசாலித்தனமாக வளருங்கள். ஒவ்வொரு செடியையும் கண்காணிக்கவும்.</string>
+    <string name="splash_footer">from Rajesh · v1.0</string>
+
+    <string name="back">பின்</string>
+    <string name="skip">தவிர்</string>
+    <string name="next">அடுத்து</string>
+    <string name="get_started">தொடங்கவும்</string>
+    <string name="continue_label">தொடரவும்</string>
+    <string name="cancel">ரத்து</string>
+    <string name="send_link">மீட்டமைப்பு இணைப்பை அனுப்பு</string>
+    <string name="no_internet">இணைய இணைப்பு இல்லை</string>
+    <string name="try_again">மீண்டும் முயற்சிக்கவும்</string>
+    <string name="lang_en">English</string>
+    <string name="lang_te">తెలుగు</string>
+    <string name="lang_hi">हिन्दी</string>
+    <string name="lang_ta">தமிழ்</string>
+    <string name="lang_kn">ಕನ್ನಡ</string>
+
+    <string name="onboard_title_1">சரிபார்க்கப்பட்ட நர்சரிகளிலிருந்து ஆரோக்கியமான நாற்றுகளை வாங்கவும்</string>
+    <string name="onboard_desc_1">அருகிலுள்ள நர்சரிகளைக் கண்டறிந்து, விலைகளை ஒப்பிட்டு வலுவான நாற்றுகளை ஆர்டர் செய்யுங்கள்.</string>
+    <string name="onboard_title_2">தொகுப்புகள், ஆர்டர்கள் மற்றும் பட்டியல்களை ஒரே இடத்தில் நிர்வகிக்கவும்</string>
+    <string name="onboard_desc_2">விதை தட்டுகள், வளர்ச்சி நிலைகள் மற்றும் விவசாயி ஆர்டர்களை எளிதாகக் கண்காணிக்கலாம்.</string>
+    <string name="onboard_title_3">தட்டு QR ஸ்கேன் செய்து செடியின் முழு வரலாற்றைப் பாருங்கள்</string>
+    <string name="onboard_desc_3">நடுவதற்கு முன் தோற்றம், ஆரோக்கியம் மற்றும் தரப் பாஸ்போர்ட் பதிவுகளைச் சரிபார்க்கவும்.</string>
+
+    <string name="welcome_title">KrishiNest க்கு வரவேற்கிறோம்</string>
+    <string name="welcome_subtitle">ஸ்மார்ட் நர்சரிகள், ஆரோக்கியமான நாற்றுகள், விதையிலிருந்து பண்ணை வரை கண்காணிப்பு.</string>
+    <string name="login_button">உள்நுழைக</string>
+    <string name="create_account">கணக்கை உருவாக்கவும்</string>
+
+    <string name="welcome_back">மீண்டும் வருக</string>
+    <string name="login_subtitle">தொடர உள்நுழையவும்</string>
+    <string name="email_label">மின்னஞ்சல் முகவரி</string>
+    <string name="password_label">கடவுச்சொல்</string>
+    <string name="forgot_password">கடவுச்சொல் மறந்துவிட்டதா?</string>
+    <string name="new_here">புதியவரா?</string>
+    <string name="unlock_biometric">பயோமெட்ரிக் மூலம் திறக்கவும்</string>
+    <string name="biometric_title">KrishiNest AI திறக்கவும்</string>
+    <string name="biometric_subtitle">தொடர உங்கள் அடையாளத்தை உறுதிப்படுத்தவும்</string>
+    <string name="biometric_use_password">கடவுச்சொல்லைப் பயன்படுத்து</string>
+    <string name="choose_role_title">நான் ஒரு…</string>
+    <string name="farmer_role">விவசாயி</string>
+    <string name="nursery_role">நர்சரி உரிமையாளர்</string>
+    <string name="farmer_home_title">விவசாயி முகப்பு</string>
+    <string name="nursery_home_title">நர்சரி முகப்பு</string>
+    <string name="sign_out">வெளியேறு</string>
+    <string name="language_label">மொழி</string>
+    <string name="switch_to_light">வெளிச்ச பயன்முறை</string>
+    <string name="switch_to_dark">இருண்ட பயன்முறை</string>
+</resources>

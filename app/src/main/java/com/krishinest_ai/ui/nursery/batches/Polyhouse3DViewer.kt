@@ -1,5 +1,7 @@
 package com.krishinest_ai.ui.nursery.batches
 
+import android.app.ActivityManager
+import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -55,6 +57,7 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -172,6 +175,35 @@ fun PolyhouseInteractive3DCard(
     onSelectBatch: (NurseryBatch) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val isLowEndDevice = remember(context) {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val info = ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(info)
+        val totalGb = info.totalMem / (1024.0 * 1024.0 * 1024.0)
+        (am?.isLowRamDevice == true) || (totalGb in 0.1..3.6)
+    }
+    var allow3dOnLowEnd by remember { mutableStateOf(!isLowEndDevice) }
+
+    if (!allow3dOnLowEnd) {
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = colors.surface),
+            border = BorderStroke(1.dp, colors.outlineVariant),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("2D Space Schematic (Battery & Memory Saver)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                SpaceStructurePreview(structureType = shed.structureType)
+                OutlinedButton(onClick = { allow3dOnLowEnd = true }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.ViewInAr, null, Modifier.size(18.dp))
+                    Text("  Load Interactive 3D Space View")
+                }
+            }
+        }
+        return
+    }
+
     var yawDeg by remember { mutableFloatStateOf(36f) }
     var pitchTilt by remember { mutableFloatStateOf(0.56f) }
     var zoom by remember { mutableFloatStateOf(1.0f) }

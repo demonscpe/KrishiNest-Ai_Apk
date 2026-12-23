@@ -91,6 +91,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -121,6 +122,7 @@ import com.krishinest_ai.ui.theme.Sun
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
@@ -241,7 +243,7 @@ private fun metersToPixels(meters: Double, lat: Double, zoom: Int): Float {
     return (meters / metersPerPx.coerceAtLeast(1e-6)).toFloat()
 }
 
-private fun computeBoundaryAreaSqMeters(points: List<MapPointData>): Double {
+fun computeBoundaryAreaSqMeters(points: List<MapPointData>): Double {
     if (points.size < 3) return 0.0
     val rad = PI / 180.0
     val r = 6371008.8
@@ -268,16 +270,29 @@ private object SlippyTileCache {
     fun isFailed(key: String): Boolean = synchronized(cache) { key in failed }
 }
 
-private suspend fun fetchTileBitmap(urlStr: String, cacheKey: String): ImageBitmap? {
+private suspend fun fetchTileBitmap(urlStr: String, cacheKey: String, diskCacheDir: File? = null): ImageBitmap? {
     SlippyTileCache.get(cacheKey)?.let { return it }
     if (SlippyTileCache.isFailed(cacheKey)) return null
     return withContext(Dispatchers.IO) {
+        // Check 7-day persistent disk tile cache first (polite to OSM/Esri & works offline — Section 1.7)
+        val diskFile = diskCacheDir?.let { File(it, cacheKey.replace('/', '_') + ".tile") }
+        if (diskFile != null && diskFile.isFile && diskFile.length() > 100L) {
+            val ageMs = System.currentTimeMillis() - diskFile.lastModified()
+            if (ageMs < 7L * 24 * 3600 * 1000L) {
+                val cachedBmp = runCatching { BitmapFactory.decodeFile(diskFile.absolutePath) }.getOrNull()
+                if (cachedBmp != null) {
+                    val img = cachedBmp.asImageBitmap()
+                    SlippyTileCache.put(cacheKey, img)
+                    return@withContext img
+                }
+            }
+        }
         var conn: HttpURLConnection? = null
         try {
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 5_000
                 readTimeout = 7_000
-                setRequestProperty("User-Agent", "KrishiNestAI-Android/1.0 (+https://krishinest.ai)")
+                setRequestProperty("User-Agent", "KrishiNestAI-Android/1.1 (+https://krishinest.ai)")
             }
             val code = conn.responseCode
             if (code in 200..299) {
@@ -293,6 +308,10 @@ private suspend fun fetchTileBitmap(urlStr: String, cacheKey: String): ImageBitm
                 }
                 val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 if (bmp != null) {
+                    runCatching {
+                        diskFile?.parentFile?.mkdirs()
+                        diskFile?.writeBytes(bytes)
+                    }
                     val img = bmp.asImageBitmap()
                     SlippyTileCache.put(cacheKey, img)
                     img
@@ -343,6 +362,8 @@ fun NurserySlippyMapCanvas(
     modifier: Modifier = Modifier,
 ) {
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    val appCtx = LocalContext.current.applicationContext
+    val diskTileDir = remember(appCtx) { File(appCtx.cacheDir, "map_tiles") }
     var tileTick by remember { mutableIntStateOf(0) }
     var activeDownloads by remember { mutableIntStateOf(0) }
     val inFlightKeys = remember { mutableSetOf<String>() }
@@ -381,7 +402,7 @@ fun NurserySlippyMapCanvas(
                     tileScope.launch {
                         activeDownloads++
                         try {
-                            val bmp = fetchTileBitmap(tileUrlFor(baseTag, nativeZ, nTx, nTy), key)
+                            val bmp = fetchTileBitmap(tileUrlFor(baseTag, nativeZ, nTx, nTy), key, diskTileDir)
                             if (bmp != null) {
                                 tileTick++
                             } else if (nativeZ > 15) {
@@ -393,7 +414,7 @@ fun NurserySlippyMapCanvas(
                                 val fbKey = "$baseTag/$fbZ/$fbX/$fbY"
                                 if (SlippyTileCache.get(fbKey) == null && inFlightKeys.add(fbKey)) {
                                     try {
-                                        if (fetchTileBitmap(tileUrlFor(baseTag, fbZ, fbX, fbY), fbKey) != null) tileTick++
+                                        if (fetchTileBitmap(tileUrlFor(baseTag, fbZ, fbX, fbY), fbKey, diskTileDir) != null) tileTick++
                                     } finally {
                                         inFlightKeys.remove(fbKey)
                                     }
@@ -411,7 +432,7 @@ fun NurserySlippyMapCanvas(
                     if (SlippyTileCache.get(lblKey) == null && !SlippyTileCache.isFailed(lblKey) && inFlightKeys.add(lblKey)) {
                         tileScope.launch {
                             try {
-                                if (fetchTileBitmap(tileUrlFor("LBL", nativeZ, nTx, nTy), lblKey) != null) tileTick++
+                                if (fetchTileBitmap(tileUrlFor("LBL", nativeZ, nTx, nTy), lblKey, diskTileDir) != null) tileTick++
                             } finally {
                                 inFlightKeys.remove(lblKey)
                             }
@@ -802,7 +823,7 @@ fun NurserySlippyMapCanvas(
                 .padding(10.dp),
         ) {
             Text(
-                text = "${"%.4f".format(center.lat)}, ${"%.4f".format(center.lng)} · ${if (layer == MapBaseLayer.SATELLITE) "Esri" else "OSM"}",
+                text = "${"%.4f".format(center.lat)}, ${"%.4f".format(center.lng)} · ${if (layer == MapBaseLayer.SATELLITE) "Tiles © Esri · Labels © Esri/OSM" else "© OpenStreetMap contributors"} · Search © Photon",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),

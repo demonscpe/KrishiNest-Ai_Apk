@@ -1,0 +1,76 @@
+name: Android APK CI & Release Bundle
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master ]
+  release:
+    types: [ published ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Generate CI placeholder google-services.json if absent
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            cat << 'EOF' > app/google-services.json
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "krishinest-ai",
+              "storage_bucket": "krishinest-ai.appspot.com"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
+                  "android_client_info": { "package_name": "com.krishinest.ai" }
+                },
+                "api_key": [{ "current_key": "AIzaSyPlaceholderForCompileOnly000000000" }]
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+          fi
+
+      - name: Run JVM unit tests & Lint
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug --console=plain
+
+      - name: Assemble Debug APK
+        run: ./gradlew :app:assembleDebug --console=plain
+
+      - name: Upload Debug APK & Test Reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: krishinest-debug-apk-and-reports
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/reports/lint-results-debug.html
+
+      - name: Build Play Store App Bundle (.aab) on Tag / Release
+        if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
+        env:
+          PROD_API_BASE_URL: ${{ secrets.PROD_API_BASE_URL }}
+        run: ./gradlew :app:bundleRelease -PapiBaseUrl="${PROD_API_BASE_URL:-https://api.krishinest.ai}" --console=plain
+
+      - name: Upload Release App Bundle (.aab)
+        if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: krishinest-release-aab
+          path: app/build/outputs/bundle/release/*.aab

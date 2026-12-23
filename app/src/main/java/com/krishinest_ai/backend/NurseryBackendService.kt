@@ -2021,6 +2021,121 @@ class NurseryBackendService(
     suspend fun fulfillManualOrder(token: String, orderId: String): ApiResult<Unit> =
         http.request("POST", "/nursery/orders/$orderId/fulfill", token, JSONObject()) { _ -> }
 
+    suspend fun changeEmail(token: String, currentPassword: String, newEmail: String): ApiResult<String> {
+        val body = JSONObject()
+            .put("current_password", currentPassword)
+            .put("new_email", newEmail.trim())
+        return http.request("POST", "/auth/change-email", token, body) { text ->
+            JSONObject(text).optString("message").ifBlank { "Verification email sent to ${newEmail.trim()}." }
+        }
+    }
+
+    suspend fun changePassword(token: String, currentPassword: String, newPassword: String): ApiResult<String> {
+        val body = JSONObject()
+            .put("current_password", currentPassword)
+            .put("new_password", newPassword)
+        return http.request("POST", "/auth/change-password", token, body) { text ->
+            JSONObject(text).optString("message").ifBlank { "Password updated. Sign in with your new password." }
+        }
+    }
+
+    suspend fun saveSeedLotRaw(token: String, existingId: String?, body: JSONObject): ApiResult<Unit> =
+        if (existingId.isNullOrBlank()) {
+            http.request("POST", "/nursery/seeds", token, body) { _ -> }
+        } else {
+            http.request("PUT", "/nursery/seeds/$existingId", token, body) { _ -> }
+        }
+
+    suspend fun downloadEnterpriseReportPdf(token: String, reportSlug: String): ApiResult<ByteArray> =
+        http.requestBytes("/enterprise/reports/$reportSlug", token, accept = "application/pdf")
+
+    // ─────────────────────────────────────────────────────────────────────
+    // App Version / Feature Flags, FCM Device Registration, Bulk Stock & Account Lifecycle
+    // (Sections 1.4, 4.9, 7.8, 8.1, 8.4, 8.10)
+    // ─────────────────────────────────────────────────────────────────────
+
+    data class AppVersionConfig(
+        val minSupportedVersionCode: Int,
+        val latestVersionCode: Int,
+        val latestVersion: String,
+        val forceUpdate: Boolean,
+        val message: String,
+        val paymentsEnabled: Boolean = true,
+        val polyhouse3dEnabled: Boolean = true,
+        val assistantEnabled: Boolean = true,
+    )
+
+    suspend fun fetchAppVersionConfig(): ApiResult<AppVersionConfig> =
+        http.request("GET", "/app/version") { text ->
+            val obj = JSONObject(text)
+            val flags = obj.optJSONObject("feature_flags") ?: JSONObject()
+            AppVersionConfig(
+                minSupportedVersionCode = obj.optInt("min_supported_version_code", 1),
+                latestVersionCode = obj.optInt("latest_version_code", 1),
+                latestVersion = obj.optString("latest_version", "1.1.0"),
+                forceUpdate = obj.optBoolean("force_update", false),
+                message = obj.optString("message", ""),
+                paymentsEnabled = flags.optBoolean("payments_enabled", true),
+                polyhouse3dEnabled = flags.optBoolean("polyhouse_3d_enabled", true),
+                assistantEnabled = flags.optBoolean("assistant_enabled", true),
+            )
+        }
+
+    suspend fun registerPushDevice(
+        authToken: String,
+        fcmToken: String,
+        deviceName: String,
+    ): ApiResult<String> {
+        val body = JSONObject()
+            .put("token", fcmToken.trim())
+            .put("platform", "android")
+            .put("device_name", deviceName.take(120))
+            .put("user_agent", "KrishiNestAI-Android")
+        return http.request("POST", "/notifications/devices", authToken, body) { text ->
+            JSONObject(text).optString("id").ifBlank { deviceIdForFcmToken(fcmToken) }
+        }
+    }
+
+    suspend fun unregisterPushDevice(authToken: String, fcmToken: String): ApiResult<Unit> {
+        val deviceId = deviceIdForFcmToken(fcmToken.trim())
+        return http.request("DELETE", "/notifications/devices/$deviceId", authToken) { _ -> }
+    }
+
+    fun deviceIdForFcmToken(fcmToken: String): String = sha256Hex(fcmToken.trim()).take(32)
+
+    data class BulkStockItem(
+        val batchId: String,
+        val plantCount: Int,
+        val reason: String = "stock_update",
+    )
+
+    suspend fun bulkUpdateBatchStock(token: String, items: List<BulkStockItem>): ApiResult<Int> {
+        val arr = JSONArray().apply {
+            items.forEach { it ->
+                put(
+                    JSONObject()
+                        .put("batch_id", it.batchId)
+                        .put("plant_count", it.plantCount)
+                        .put("reason", it.reason.take(200)),
+                )
+            }
+        }
+        val body = JSONObject().put("changes", arr)
+        return http.request("POST", "/nursery/batches/bulk-stock", token, body) { text ->
+            JSONObject(text).optInt("updated_count", items.size)
+        }
+    }
+
+    suspend fun exportMyAccountData(token: String): ApiResult<String> =
+        http.request("GET", "/users/me/export", token) { text -> text }
+
+    suspend fun deleteMyAccount(token: String): ApiResult<String> =
+        http.request("DELETE", "/users/me", token) { text ->
+            runCatching { JSONObject(text).optString("message") }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: "Account deleted."
+        }
+
     private fun sha256Hex(input: String): String {
         val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
         return bytes.joinToString("") { "%02x".format(it) }
@@ -2031,5 +2146,22 @@ class NurseryBackendService(
             "vegetable", "fruit", "flower", "spice", "cereal",
             "pulse", "oilseed", "medicinal", "forest", "plantation", "other",
         )
+
+        /** Escapes CSV formula-injection triggers (=, +, -, @, tab, CR, LF) and quotes safely (Section 3.8). */
+        fun escapeCsvCell(raw: Any?): String {
+            val s = raw?.toString().orEmpty()
+            val neutralized = if (s.isNotEmpty() && s[0] in setOf('=', '+', '-', '@', '\t', '\r', '\n')) {
+                "'$s"
+            } else {
+                s
+            }
+            return "\"" + neutralized.replace("\"", "\"\"") + "\""
+        }
+
+        /** Prepends UTF-8 BOM (\uFEFF) so Excel / LibreOffice render Telugu, Hindi, Tamil & Kannada CSVs cleanly (Section 3.8). */
+        fun toUtf8BomCsvBytes(csvContent: String): ByteArray {
+            val withBom = if (csvContent.startsWith("\uFEFF")) csvContent else "\uFEFF$csvContent"
+            return withBom.toByteArray(Charsets.UTF_8)
+        }
     }
 }

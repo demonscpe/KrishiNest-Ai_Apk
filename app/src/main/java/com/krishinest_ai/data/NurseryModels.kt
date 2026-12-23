@@ -57,10 +57,12 @@ data class QualityAssessmentItem(
 
 data class QueuedMutation(
     val id: String,
-    val kind: String, // create_batch | update_batch | create_shed | update_shed
+    val kind: String, // create_batch | update_batch | create_shed | update_shed | create_seed | update_seed | stock_update | qr_scan | create_issue | order_status
     val targetId: String,
     val payloadJson: String,
     val createdAtMillis: Long,
+    val status: String = "pending", // pending | conflict_409
+    val conflictMessage: String = "",
 )
 
 data class SeedLot(

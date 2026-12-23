@@ -3,6 +3,7 @@ import re
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response
+from pydantic import BaseModel, Field
 
 from app.core.errors import AppError
 from app.core.pagination import MAX_PAGE_LIMIT, paginate_records
@@ -68,6 +69,25 @@ def save_layout(request: Request, payload: NurseryLayoutInput, principal: Annota
     return repository.save_layout(principal.uid, payload.model_dump(mode="json"))
 
 
+def _filter_updated_since(records: list[dict], updated_since: str | None) -> list[dict]:
+    if not updated_since:
+        return records
+    ts = updated_since.strip()
+    if not ts:
+        return records
+    return [r for r in records if str(r.get("updated_at") or r.get("created_at") or "") >= ts]
+
+
+class BulkStockChangeItem(BaseModel):
+    batch_id: str = Field(min_length=1, max_length=80)
+    plant_count: int = Field(ge=0, le=5_000_000)
+    reason: str = Field(default="stock_update", max_length=200)
+
+
+class BulkStockChangeInput(BaseModel):
+    changes: list[BulkStockChangeItem] = Field(min_length=1, max_length=100)
+
+
 @router.get("/seeds")
 @limiter.limit(api_rate_limit())
 def list_seed_lots(
@@ -77,8 +97,9 @@ def list_seed_lots(
     repository: Annotated[NurseryRepository, Depends(get_nursery_repository)],
     limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
     cursor: str | None = Query(default=None, max_length=512),
+    updated_since: str | None = Query(default=None, max_length=64),
 ):
-    records = repository.list_records(principal.uid, "nursery_seed_lots")
+    records = _filter_updated_since(repository.list_records(principal.uid, "nursery_seed_lots"), updated_since)
     return paginate_records(records, limit=limit, cursor=cursor, response=response)
 
 
@@ -125,8 +146,13 @@ def delete_seed_lot(request: Request, lot_id: str, revision: int, principal: Ann
 
 @router.get("/sheds")
 @limiter.limit(api_rate_limit())
-def list_sheds(request: Request, principal: Annotated[Principal, Depends(owner)], repository: Annotated[NurseryRepository, Depends(get_nursery_repository)]):
-    return repository.list_records(principal.uid, "nursery_sheds")
+def list_sheds(
+    request: Request,
+    principal: Annotated[Principal, Depends(owner)],
+    repository: Annotated[NurseryRepository, Depends(get_nursery_repository)],
+    updated_since: str | None = Query(default=None, max_length=64),
+):
+    return _filter_updated_since(repository.list_records(principal.uid, "nursery_sheds"), updated_since)
 
 
 @router.post("/sheds", status_code=201)
@@ -154,9 +180,36 @@ def list_batches(
     repository: Annotated[NurseryRepository, Depends(get_nursery_repository)],
     limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
     cursor: str | None = Query(default=None, max_length=512),
+    updated_since: str | None = Query(default=None, max_length=64),
 ):
-    records = repository.list_records(principal.uid, "nursery_batches")
+    records = _filter_updated_since(repository.list_records(principal.uid, "nursery_batches"), updated_since)
     return paginate_records(records, limit=limit, cursor=cursor, response=response)
+
+
+@router.post("/batches/bulk-stock")
+@limiter.limit(api_rate_limit())
+def bulk_update_batch_stock(
+    request: Request,
+    payload: BulkStockChangeInput,
+    principal: Annotated[Principal, Depends(owner)],
+    repository: Annotated[NurseryRepository, Depends(get_nursery_repository)],
+):
+    """Applies multiple batch stock adjustments in one call (Section 8.4)."""
+    updated_items = []
+    for item in payload.changes:
+        if not _is_valid_id(item.batch_id):
+            continue
+        existing = repository.get_batch(principal.uid, item.batch_id)
+        if not existing:
+            continue
+        merged = dict(existing)
+        merged["plant_count"] = item.plant_count
+        if item.reason:
+            prev_notes = str(merged.get("notes") or "").strip()
+            merged["notes"] = f"{prev_notes}\n[Stock update: {item.reason}]".strip()
+        saved = repository.save_batch(principal.uid, item.batch_id, merged)
+        updated_items.append(saved)
+    return {"updated_count": len(updated_items), "items": updated_items}
 
 
 @router.delete("/sheds/{shed_id}")

@@ -1,0 +1,55 @@
+# Render Blueprint (placed at KrishiNest-Ai_Apk root for 1-click "New -> Blueprint" deploy)
+# Deploys the FastAPI backend in ./backend-server over HTTPS (works on mobile data with PC off).
+services:
+  - type: web
+    name: krishinest-ai-api
+    runtime: docker
+    rootDir: backend-server
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: singapore
+    autoDeploy: true
+    healthCheckPath: /health/live
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_NAME
+        value: KrishiNest AI API
+      - key: API_PREFIX
+        value: /api/v1
+      - key: LOG_LEVEL
+        value: INFO
+      - key: ALLOW_PRODUCTION_WRITES
+        value: "true"
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "120"
+      - key: MAX_UPLOAD_SIZE_BYTES
+        value: "10485760"
+      # Payment mode is mandatory when APP_ENV=production
+      - key: PAYMENT_MODE
+        value: demo
+      - key: DEMO_PAYMENTS_ENABLED
+        value: "true"
+      # Upload your Firebase Admin JSON as a Render Secret File named "firebase-sa.json"
+      # Render mounts Secret Files at /etc/secrets/<filename>
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        value: /etc/secrets/firebase-sa.json
+      # Fill these secrets in Render Dashboard (never commit real keys!)
+      - key: CORS_ORIGINS
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_WEB_API_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_CHAT_MODEL
+        value: google/gemini-3-flash-preview
+      - key: OPENROUTER_VISION_MODEL
+        value: google/gemini-3-flash-preview

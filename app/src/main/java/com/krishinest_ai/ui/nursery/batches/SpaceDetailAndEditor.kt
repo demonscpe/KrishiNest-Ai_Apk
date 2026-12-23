@@ -569,7 +569,10 @@ fun SpaceEditorScreen(
                         }
                         if (photoIds.size < 5) {
                             OutlinedButton(
-                                onClick = { photoPicker.launch("image/*") },
+                                onClick = {
+                                    runCatching { photoPicker.launch("image/*") }
+                                        .onFailure { error = it.localizedMessage ?: "Could not open image picker." }
+                                },
                                 enabled = !uploading && !saving,
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) {

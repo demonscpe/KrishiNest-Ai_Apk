@@ -3,6 +3,7 @@ package com.krishinest_ai.ui.session
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.krishinest_ai.backend.BackendHttpClient
 import com.krishinest_ai.data.ApiResult
 import com.krishinest_ai.data.Dest
 import com.krishinest_ai.data.FirebaseAuthClient
@@ -15,6 +16,8 @@ import com.krishinest_ai.data.PublicNursery
 import com.krishinest_ai.data.SessionStore
 import com.krishinest_ai.data.StoredSession
 import com.krishinest_ai.data.UserProfile
+import com.krishinest_ai.notifications.KrishiNestMessagingService
+import com.krishinest_ai.security.DeviceSecurityGuard
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,15 +72,30 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
     )
     val uiState: StateFlow<SessionUiState> = _uiState.asStateFlow()
 
+    init {
+        // Section 3.9: auto-refetch /users/me when server returns 403 role mismatch
+        BackendHttpClient.onRoleMismatchDetected = { refreshProfile() }
+    }
+
     override fun onCleared() {
+        if (BackendHttpClient.onRoleMismatchDetected != null) {
+            BackendHttpClient.onRoleMismatchDetected = null
+        }
         networkMonitor.unregister()
         super.onCleared()
     }
 
     fun setLanguage(code: String) {
-        if (code !in setOf("en", "te", "hi")) return
+        if (code !in setOf("en", "te", "hi", "ta", "kn")) return
         store.preferredLanguage = code
         _uiState.value = _uiState.value.copy(language = code)
+        viewModelScope.launch {
+            val token = (firebaseAuth.getCurrentSession(forceRefresh = false) as? ApiResult.Success)?.data?.idToken
+                ?: store.getSession()?.idToken
+            if (!token.isNullOrBlank()) {
+                api.patchProfile(token, preferredLanguage = code)
+            }
+        }
     }
 
     fun toggleDarkMode(currentlyDark: Boolean) {
@@ -394,6 +412,7 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
             ),
         )
         store.nurseryPendingReview = pending
+        KrishiNestMessagingService.syncTokenOnLogin(getApplication(), fb.idToken)
         _uiState.value = _uiState.value.copy(
             language = store.preferredLanguage,
             isLoading = false,
@@ -498,6 +517,12 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun logout() {
+        val prevToken = store.getSession()?.idToken
+        viewModelScope.launch {
+            KrishiNestMessagingService.unregisterOnLogout(getApplication(), prevToken)
+        }
+        DeviceSecurityGuard.clearClipboardIfTokenPresent(getApplication())
+        BackendHttpClient.clearCachedAuthState()
         firebaseAuth.signOut()
         store.clearSession()
         store.nurseryPendingReview = false

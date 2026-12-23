@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutId="scan_qr"
+        android:shortcutLongLabel="@string/shortcut_scan_qr_long"
+        android:shortcutShortLabel="@string/shortcut_scan_qr_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="krishinest://shortcut/scan_qr"
+            android:targetClass="com.krishinest_ai.MainActivity"
+            android:targetPackage="com.krishinest.ai" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutId="add_batch"
+        android:shortcutLongLabel="@string/shortcut_add_batch_long"
+        android:shortcutShortLabel="@string/shortcut_add_batch_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="krishinest://shortcut/add_batch"
+            android:targetClass="com.krishinest_ai.MainActivity"
+            android:targetPackage="com.krishinest.ai" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutId="orders"
+        android:shortcutLongLabel="@string/shortcut_orders_long"
+        android:shortcutShortLabel="@string/shortcut_orders_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="krishinest://shortcut/orders"
+            android:targetClass="com.krishinest_ai.MainActivity"
+            android:targetPackage="com.krishinest.ai" />
+    </shortcut>
+</shortcuts>

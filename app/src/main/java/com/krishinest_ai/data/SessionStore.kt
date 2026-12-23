@@ -29,10 +29,16 @@ data class StoredSession(
  * Avoids the deprecated Jetpack security-crypto wrapper while keeping tokens encrypted at rest.
  */
 class SessionStore(context: Context) {
+    private val appContext: Context = context.applicationContext
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun saveSession(session: StoredSession) {
+        val previousUid = prefs.getString(KEY_UID, null)?.let(::decrypt)
+        if (!previousUid.isNullOrBlank() && previousUid != session.uid) {
+            // Wipe cached data when switching accounts (Section 7.1)
+            NurseryCacheStore(appContext).clearAll()
+        }
         prefs.edit()
             .putString(KEY_UID, encrypt(session.uid))
             .putString(KEY_EMAIL, encrypt(session.email))
@@ -147,6 +153,16 @@ class SessionStore(context: Context) {
             prefs.edit().putString(KEY_CUSTOM_BACKEND_URL, value.trim().trimEnd('/')).apply()
         }
 
+    var fcmDeviceToken: String
+        get() = prefs.getString(KEY_FCM_TOKEN, null)?.let(::decrypt) ?: ""
+        set(value) {
+            if (value.isBlank()) {
+                prefs.edit().remove(KEY_FCM_TOKEN).apply()
+            } else {
+                prefs.edit().putString(KEY_FCM_TOKEN, encrypt(value.trim())).apply()
+            }
+        }
+
     private fun getOrCreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
@@ -210,5 +226,6 @@ class SessionStore(context: Context) {
         private const val KEY_NOTIF_LOW_STOCK = "notif_low_stock"
         private const val KEY_NOTIF_ALERTS = "notif_alerts"
         private const val KEY_CUSTOM_BACKEND_URL = "custom_backend_url"
+        private const val KEY_FCM_TOKEN = "enc_fcm_device_token"
     }
 }

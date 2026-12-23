@@ -2,9 +2,6 @@ package com.krishinest_ai.ui.nursery.profile
 
 import android.content.Intent
 import android.net.Uri
-import android.provider.OpenableColumns
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -89,12 +86,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import com.krishinest_ai.backend.NurseryBackendService
-import com.krishinest_ai.data.ApiResult
-import com.krishinest_ai.ui.components.AppTextField
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -106,14 +97,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.krishinest_ai.BuildConfig
 import com.krishinest_ai.backend.BackendConfig
+import com.krishinest_ai.backend.NurseryBackendService
+import com.krishinest_ai.data.ApiResult
 import com.krishinest_ai.data.NurseryHomeState
 import com.krishinest_ai.data.UserProfile
 import com.krishinest_ai.ui.components.AppTextField
 import com.krishinest_ai.ui.components.LanguagePickerButton
+import com.krishinest_ai.ui.components.ProfileSkeletonLayout
+import com.krishinest_ai.ui.components.SkeletonBox
 import com.krishinest_ai.ui.components.ThemeToggleButton
+import com.krishinest_ai.ui.components.rememberSkeletonAlpha
+import com.krishinest_ai.ui.nursery.tools.WhatsAppShareHelper
 import com.krishinest_ai.ui.session.BiometricHelper
 import com.krishinest_ai.ui.theme.AccentGreen
 import com.krishinest_ai.ui.theme.Sun
+import kotlinx.coroutines.launch
 
 /**
  * Complete Nursery Profile screen implementing all blocks [1] through [9]:
@@ -139,13 +137,19 @@ fun NurseryProfileScreen(
     onToggleLowData: (Boolean) -> Unit,
     onUpdateNotif: (master: Boolean?, orders: Boolean?, messages: Boolean?, lowStock: Boolean?, alerts: Boolean?) -> Unit,
     onChangePassword: (String) -> Unit,
+    onChangeEmailDirect: suspend (currentPassword: String, newEmail: String) -> ApiResult<String> = { _, _ ->
+        ApiResult.Error("Email change unavailable.")
+    },
+    onChangePasswordDirect: suspend (currentPassword: String, newPassword: String) -> ApiResult<String> = { _, _ ->
+        ApiResult.Error("Password change unavailable.")
+    },
     onOpenTool: (String) -> Unit,
     profileBusy: Boolean = false,
     uploadErrorMessage: String? = null,
     documentNames: Map<String, String> = emptyMap(),
     onRemoveDocument: (String) -> Unit,
-    onUploadDocument: (docName: String, fileName: String, contentType: String, bytes: ByteArray) -> Unit = { _, _, _, _ -> },
-    onUploadPhoto: (fileName: String, contentType: String, bytes: ByteArray) -> Unit = { _, _, _ -> },
+    onPickAndUploadDocument: (docName: String) -> Unit = {},
+    onPickAndUploadPhoto: () -> Unit = {},
     onRemovePhoto: (String) -> Unit = {},
     onResolveFileUrl: suspend (String) -> ApiResult<NurseryBackendService.FileDownloadInfo> = {
         ApiResult.Error("File viewer unavailable.")
@@ -161,72 +165,6 @@ fun NurseryProfileScreen(
 
     var pendingDocName by remember { mutableStateOf("Nursery Registration") }
     var fileOpenStatus by remember { mutableStateOf<String?>(null) }
-
-    val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            fileOpenStatus = null
-            val loaded = withContext(Dispatchers.IO) {
-                runCatching {
-                    val rawMime = context.contentResolver.getType(uri)
-                    val fileName = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
-                        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (c.moveToFirst() && idx >= 0) c.getString(idx) else "document.pdf"
-                    } ?: "document.pdf"
-                    val mime = when {
-                        rawMime == "image/jpg" || rawMime == "image/pjpeg" -> "image/jpeg"
-                        !rawMime.isNullOrBlank() && rawMime != "application/octet-stream" -> rawMime.substringBefore(';')
-                        fileName.endsWith(".png", ignoreCase = true) -> "image/png"
-                        fileName.endsWith(".webp", ignoreCase = true) -> "image/webp"
-                        fileName.endsWith(".jpg", ignoreCase = true) || fileName.endsWith(".jpeg", ignoreCase = true) -> "image/jpeg"
-                        else -> "application/pdf"
-                    }
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
-                    Triple(fileName, mime, bytes)
-                }.getOrNull()
-            }
-            if (loaded == null || loaded.third.isEmpty()) {
-                fileOpenStatus = "Unable to read the selected file. Try choosing a PDF, JPG, or PNG from device storage."
-            } else if (loaded.third.size > 10 * 1024 * 1024) {
-                fileOpenStatus = "Selected file is larger than 10 MB. Please choose a smaller file."
-            } else {
-                val finalDocName = pendingDocName.trim().ifBlank { loaded.first.substringBeforeLast('.') }
-                onUploadDocument(finalDocName, loaded.first, loaded.second, loaded.third)
-            }
-        }
-    }
-
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            fileOpenStatus = null
-            val loaded = withContext(Dispatchers.IO) {
-                runCatching {
-                    val rawMime = context.contentResolver.getType(uri)
-                    val fileName = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
-                        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (c.moveToFirst() && idx >= 0) c.getString(idx) else "nursery_photo.jpg"
-                    } ?: "nursery_photo.jpg"
-                    val mime = when {
-                        rawMime == "image/jpg" || rawMime == "image/pjpeg" -> "image/jpeg"
-                        !rawMime.isNullOrBlank() && rawMime != "application/octet-stream" -> rawMime.substringBefore(';')
-                        fileName.endsWith(".png", ignoreCase = true) -> "image/png"
-                        fileName.endsWith(".webp", ignoreCase = true) -> "image/webp"
-                        else -> "image/jpeg"
-                    }
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
-                    Triple(fileName, mime, bytes)
-                }.getOrNull()
-            }
-            if (loaded == null || loaded.third.isEmpty()) {
-                fileOpenStatus = "Unable to read the selected image."
-            } else if (loaded.third.size > 10 * 1024 * 1024) {
-                fileOpenStatus = "Selected image exceeds 10 MB limit."
-            } else {
-                onUploadPhoto(loaded.first, loaded.second, loaded.third)
-            }
-        }
-    }
 
     fun openSupabaseFile(fileId: String) {
         scope.launch {
@@ -247,6 +185,8 @@ fun NurseryProfileScreen(
     var showQrDialog by remember { mutableStateOf(false) }
     var showNotifExpanded by remember { mutableStateOf(false) }
     var showServerUrlDialog by remember { mutableStateOf(false) }
+    var showChangeEmailDialog by remember { mutableStateOf(false) }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
     var infoDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val nurseryName = fullProfile?.nurseryName?.takeIf { it.isNotBlank() }
@@ -321,6 +261,11 @@ fun NurseryProfileScreen(
             }
         }
 
+        if (fullProfile == null && isOnline && homeState.isInitialLoading) {
+            ProfileSkeletonLayout(modifier = Modifier.weight(1f))
+            return
+        }
+
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
@@ -356,7 +301,7 @@ fun NurseryProfileScreen(
                                 Surface(
                                     onClick = {
                                         if (isOnline && !profileBusy) {
-                                            photoPicker.launch("image/*")
+                                            onPickAndUploadPhoto()
                                         }
                                     },
                                     color = colors.surface,
@@ -433,7 +378,8 @@ fun NurseryProfileScreen(
                     isOnline = isOnline,
                     statusError = fileOpenStatus ?: uploadErrorMessage,
                     onUploadDocs = {
-                        docPicker.launch(arrayOf("application/pdf", "image/*"))
+                        fileOpenStatus = null
+                        onPickAndUploadDocument(pendingDocName.trim().ifBlank { "Nursery Registration" })
                     },
                     onViewDoc = ::openSupabaseFile,
                     onRemoveDoc = onRemoveDocument,
@@ -572,7 +518,7 @@ fun NurseryProfileScreen(
                             if (photoCount < 5) {
                                 Surface(
                                     onClick = {
-                                        if (isOnline && !profileBusy) photoPicker.launch("image/*")
+                                        if (isOnline && !profileBusy) onPickAndUploadPhoto()
                                     },
                                     color = colors.surfaceVariant,
                                     shape = RoundedCornerShape(12.dp),
@@ -600,24 +546,24 @@ fun NurseryProfileScreen(
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Public nursery page", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.onSurface)
                         Text("Share your verified KrishiNest profile with nearby farmers.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
                                 onClick = {
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(
-                                            Intent.EXTRA_TEXT,
-                                            "Check out $nurseryName on KrishiNest AI! Browse healthy, traceable seedlings directly from our nursery.",
-                                        )
-                                    }
-                                    runCatching { context.startActivity(Intent.createChooser(shareIntent, "Share nursery")) }
+                                    WhatsAppShareHelper.shareText(
+                                        context = context,
+                                        message = WhatsAppShareHelper.buildNurseryShareMessage(
+                                            nurseryName = nurseryName,
+                                            publicId = homeState.nurseryPublicId,
+                                            verified = verified,
+                                        ),
+                                    )
                                 },
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             ) {
                                 Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Share link")
+                                Spacer(Modifier.width(4.dp))
+                                Text("WhatsApp")
                             }
                             OutlinedButton(
                                 onClick = { onOpenTool("QR Center") },
@@ -625,7 +571,7 @@ fun NurseryProfileScreen(
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             ) {
                                 Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(4.dp))
                                 Text("Show QR")
                             }
                         }
@@ -731,23 +677,22 @@ fun NurseryProfileScreen(
                         ProfileActionRow(
                             icon = Icons.Filled.Email,
                             title = "Change email",
-                            onClick = {
-                                infoDialog = "Change email" to
-                                    "For security, email change requests are handled via Account Settings on the KrishiNest web app."
-                            },
+                            onClick = { showChangeEmailDialog = true },
                         )
                         HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
                         ProfileActionRow(
                             icon = Icons.Filled.Lock,
                             title = "Change password",
-                            onClick = { onChangePassword(accountEmail) },
+                            onClick = { showChangePasswordDialog = true },
                         )
-                        HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
-                        ProfileActionRow(
-                            icon = Icons.Filled.Wifi,
-                            title = "Backend Server URL (Wi-Fi)",
-                            onClick = { showServerUrlDialog = true },
-                        )
+                        if (BuildConfig.DEBUG) {
+                            HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                            ProfileActionRow(
+                                icon = Icons.Filled.Wifi,
+                                title = "Backend Server URL (Wi-Fi)",
+                                onClick = { showServerUrlDialog = true },
+                            )
+                        }
                     }
                 }
             }
@@ -773,6 +718,10 @@ fun NurseryProfileScreen(
                         HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
                         ProfileActionRow(Icons.Filled.Policy, "Terms and privacy policy") {
                             infoDialog = "Terms & Privacy" to "Your nursery records, seed ledgers, and customer orders are securely encrypted and never shared publicly without your permission."
+                        }
+                        HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                        ProfileActionRow(Icons.Filled.Policy, "Privacy, Data Export & Delete Account") {
+                            onOpenTool("Privacy & Account")
                         }
                         HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
                         ProfileActionRow(Icons.Filled.Info, "About KrishiNest AI") {
@@ -860,7 +809,7 @@ fun NurseryProfileScreen(
         )
     }
 
-    if (showServerUrlDialog) {
+    if (BuildConfig.DEBUG && showServerUrlDialog) {
         var urlInput by remember {
             mutableStateOf(customServerUrl.ifBlank { BackendConfig.deviceFallbackUrl })
         }
@@ -871,7 +820,7 @@ fun NurseryProfileScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Connect over Wi-Fi without a USB cable. Enter the URL printed by run-backend.cmd (e.g. http://10.160.115.198:8001).",
+                        text = "Debug builds only: enter the LAN URL printed by run-backend.cmd.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
@@ -899,6 +848,81 @@ fun NurseryProfileScreen(
                         }
                     },
                 ) { Text("Save & Test", fontWeight = FontWeight.Bold) }
+            },
+        )
+    }
+
+    if (showChangeEmailDialog) {
+        var currentPwd by remember { mutableStateOf("") }
+        var newEmail by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        var err by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { if (!busy) showChangeEmailDialog = false },
+            title = { Text("Change Email") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppTextField(value = newEmail, onValueChange = { newEmail = it; err = null }, label = "New email address")
+                    AppTextField(value = currentPwd, onValueChange = { currentPwd = it; err = null }, label = "Current password", isPassword = true)
+                    err?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error) }
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { showChangeEmailDialog = false }) { Text("Cancel") }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy && isOnline && newEmail.isNotBlank() && currentPwd.isNotBlank(),
+                    onClick = {
+                        scope.launch {
+                            busy = true; err = null
+                            when (val res = onChangeEmailDirect(currentPwd, newEmail)) {
+                                is ApiResult.Success -> { showChangeEmailDialog = false; infoDialog = "Email verification" to res.data }
+                                is ApiResult.Error -> err = res.message
+                            }
+                            busy = false
+                        }
+                    },
+                ) { Text(if (busy) "Updating…" else "Update", fontWeight = FontWeight.Bold) }
+            },
+        )
+    }
+
+    if (showChangePasswordDialog) {
+        var currentPwd by remember { mutableStateOf("") }
+        var newPwd by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        var err by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { if (!busy) showChangePasswordDialog = false },
+            title = { Text("Change Password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppTextField(value = currentPwd, onValueChange = { currentPwd = it; err = null }, label = "Current password", isPassword = true)
+                    AppTextField(value = newPwd, onValueChange = { newPwd = it; err = null }, label = "New password (8+ chars)", isPassword = true)
+                    TextButton(enabled = !busy && isOnline, onClick = { showChangePasswordDialog = false; onChangePassword(accountEmail) }) {
+                        Text("Or send password reset email")
+                    }
+                    err?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error) }
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { showChangePasswordDialog = false }) { Text("Cancel") }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy && isOnline && currentPwd.isNotBlank() && newPwd.length >= 8,
+                    onClick = {
+                        scope.launch {
+                            busy = true; err = null
+                            when (val res = onChangePasswordDirect(currentPwd, newPwd)) {
+                                is ApiResult.Success -> { showChangePasswordDialog = false; infoDialog = "Password changed" to res.data }
+                                is ApiResult.Error -> err = res.message
+                            }
+                            busy = false
+                        }
+                    },
+                ) { Text(if (busy) "Saving…" else "Save", fontWeight = FontWeight.Bold) }
             },
         )
     }
@@ -1017,6 +1041,21 @@ private fun VerificationStatusCard(
                         Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(if (isRejected) "Select File & Update" else "Select File & Upload")
+                    }
+                }
+            }
+
+            if (busy) {
+                val skAlpha = rememberSkeletonAlpha("docUploadSkeleton")
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SkeletonBox(Modifier.size(28.dp), skAlpha, RoundedCornerShape(8.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SkeletonBox(Modifier.fillMaxWidth(0.7f).height(14.dp), skAlpha, RoundedCornerShape(6.dp))
+                        SkeletonBox(Modifier.fillMaxWidth(0.45f).height(10.dp), skAlpha, RoundedCornerShape(6.dp))
                     }
                 }
             }

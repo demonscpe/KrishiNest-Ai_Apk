@@ -7,6 +7,12 @@ __pycache__/
 .env
 .env.*
 !.env.example
+firebase-sa.json
+*firebase-adminsdk*.json
+*-service-account*.json
 tests/
 *.log
+*.md
+render.yaml
+run-backend.cmd
 .git/

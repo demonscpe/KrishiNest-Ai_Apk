@@ -266,6 +266,7 @@ fun DemandForecastSheet(
     var loading by remember { mutableStateOf(true) }
     var entries by remember { mutableStateOf<List<NurseryBackendService.DemandForecastEntry>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
+    var selectedSeason by remember { mutableStateOf("All") }
 
     LaunchedEffect(Unit) {
         loading = true
@@ -279,6 +280,11 @@ fun DemandForecastSheet(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Horticulture Demand Forecast", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("All", "Kharif", "Rabi", "Zaid").forEach { s ->
+                    FilterChip(selected = selectedSeason == s, onClick = { selectedSeason = s }, label = { Text(s) })
+                }
+            }
             if (loading) {
                 Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             } else if (error != null) {
@@ -288,11 +294,19 @@ fun DemandForecastSheet(
             } else {
                 LazyColumn(modifier = Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(entries) { e ->
+                        val suggestedTrays = ((e.gap.coerceAtLeast(0) + 49) / 50)
                         Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
                             Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Column {
+                                Column(Modifier.weight(1f)) {
                                     Text(e.crop, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                    Text("Demand: ${e.forecastedDemand} · Your supply: ${e.activeSupply}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                    Text("Demand: ${e.forecastedDemand} · Supply: ${e.activeSupply}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                    if (suggestedTrays > 0) {
+                                        Text(
+                                            text = "Recommendation ($selectedSeason): sow $suggestedTrays trays (50/tray) ahead of peak window",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EmeraldPrimary,
+                                        )
+                                    }
                                 }
                                 Surface(color = if (e.gap > 0) Sun.copy(alpha = 0.2f) else AccentGreen.copy(alpha = 0.16f), shape = RoundedCornerShape(8.dp)) {
                                     Text(
@@ -314,7 +328,7 @@ fun DemandForecastSheet(
 /**
  * 4. Irrigation Planner & Weather Rule Optimizer (GET / PUT /nursery/sheds/{id}/irrigation)
  */
-private fun computeScheduleTimes(line: NurseryBackendService.IrrigationLineData): List<String> {
+internal fun computeScheduleTimes(line: NurseryBackendService.IrrigationLineData): List<String> {
     val parts = line.startTime.trim().split(":")
     val hour = parts.getOrNull(0)?.toIntOrNull()?.takeIf { it in 0..23 } ?: return emptyList()
     val minute = parts.getOrNull(1)?.toIntOrNull()?.takeIf { it in 0..59 } ?: return emptyList()
@@ -328,7 +342,7 @@ private fun computeScheduleTimes(line: NurseryBackendService.IrrigationLineData)
     }
 }
 
-private fun computeWaterLitersPerCycle(line: NurseryBackendService.IrrigationLineData): Double =
+internal fun computeWaterLitersPerCycle(line: NurseryBackendService.IrrigationLineData): Double =
     (line.emitterCount * line.flowLph * line.minutesPerCycle) / 60.0
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -660,69 +674,176 @@ fun ManualOrdersSheet(
 @Composable
 fun ReportsExportSheet(
     state: NurseryHomeState,
+    onDownloadReportPdf: suspend (slug: String) -> ApiResult<ByteArray> = { ApiResult.Error("PDF download unavailable.") },
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var pdfBusy by remember { mutableStateOf(false) }
+    var pdfErr by remember { mutableStateOf<String?>(null) }
+
+    fun esc(v: Any?): String = NurseryBackendService.escapeCsvCell(v)
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Filled.Assessment, null, tint = colors.primary)
-                Text("Reports & Exports (CSV)", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                Text("Reports & Exports (7 CSVs + PDF)", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
             }
-            OutlinedButton(
+
+            Button(
+                enabled = state.isOnline && !pdfBusy,
                 onClick = {
-                    val csv = buildString {
-                        appendLine("crop,variety,batch_name,space,section,plant_count,growth_stage,status,sowing_date,expected_ready_date")
-                        state.batches.filter { !it.isSample }.forEach { b ->
-                            appendLine("\"${b.crop}\",\"${b.variety}\",\"${b.batchName}\",\"${b.shedName}\",\"${b.section}\",${b.plantCount},${b.growthStage},${b.status},${b.sowingDate.orEmpty()},${b.expectedReadyDate.orEmpty()}")
+                    scope.launch {
+                        pdfBusy = true; pdfErr = null
+                        when (val res = onDownloadReportPdf("nursery-summary.pdf")) {
+                            is ApiResult.Success -> PrintAndShareHelper.shareBytes(context, "nursery-summary.pdf", "application/pdf", res.data, "Nursery Executive Summary PDF")
+                            is ApiResult.Error -> pdfErr = res.message
                         }
+                        pdfBusy = false
                     }
-                    PrintAndShareHelper.shareBytes(context, "nursery-batches.csv", "text/csv", csv.toByteArray(), "Export Batches CSV")
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) { Icon(Icons.Filled.Download, null, Modifier.size(18.dp)); Text(if (pdfBusy) "  Generating PDF…" else "  Download Branded Nursery Summary PDF") }
+
+            OutlinedButton(
+                enabled = state.isOnline && !pdfBusy,
+                onClick = {
+                    scope.launch {
+                        pdfBusy = true; pdfErr = null
+                        when (val res = onDownloadReportPdf("carbon-estimate.pdf")) {
+                            is ApiResult.Success -> PrintAndShareHelper.shareBytes(context, "carbon-estimate.pdf", "application/pdf", res.data, "Carbon Estimate PDF")
+                            is ApiResult.Error -> pdfErr = res.message
+                        }
+                        pdfBusy = false
+                    }
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) { Icon(Icons.Filled.Download, null, Modifier.size(18.dp)); Text("  Download Carbon Estimate PDF") }
+
+            pdfErr?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error) }
+            HorizontalDivider()
+
+            fun buildBatchesCsv() = buildString {
+                appendLine("crop,variety,batch_name,space,section,plant_count,growth_stage,status,sowing_date,expected_ready_date")
+                state.batches.filter { !it.isSample }.forEach { b ->
+                    appendLine("${esc(b.crop)},${esc(b.variety)},${esc(b.batchName)},${esc(b.shedName)},${esc(b.section)},${b.plantCount},${esc(b.growthStage)},${esc(b.status)},${esc(b.sowingDate)},${esc(b.expectedReadyDate)}")
+                }
+            }
+            fun buildSpacesCsv() = buildString {
+                appendLine("name,structure_type,capacity,occupied,sections")
+                state.sheds.filter { !it.isSample }.forEach { s ->
+                    appendLine("${esc(s.name)},${esc(s.structureType)},${s.capacity},${s.occupied},${esc(s.sections.joinToString("|"))}")
+                }
+            }
+            fun buildSeedsCsv() = buildString {
+                appendLine("crop,variety,category,quantity,unit,low_stock_threshold,expiry_date")
+                state.seeds.forEach { s ->
+                    appendLine("${esc(s.crop)},${esc(s.variety)},${esc(s.category)},${s.quantity},${esc(s.unit)},${s.lowStockThreshold ?: ""},${esc(s.expiryDate)}")
+                }
+            }
+            fun buildOrdersCsv() = buildString {
+                appendLine("req_id,farmer,crop,plants,subtotal,status,payment_status,created_at")
+                state.allOrders.forEach { o ->
+                    appendLine("${esc(o.requestCode)},${esc(o.farmerName)},${esc(o.crop)},${o.plants},${o.totalAmount},${esc(o.status)},${esc(o.paymentStatus)},${esc(o.createdAt)}")
+                }
+            }
+            fun buildPlantRequestsCsv() = buildString {
+                appendLine("id,farmer,crop,variety,quantity,needed_within_days,status,created_at")
+                state.plantRequests.forEach { p ->
+                    appendLine("${esc(p.id)},${esc(p.farmerName)},${esc(p.crop)},${esc(p.variety)},${p.quantity},${p.neededWithinDays},${esc(p.status)},${esc(p.createdAt)}")
+                }
+            }
+            fun buildListingsCsv() = buildString {
+                appendLine("batch_id,crop,price_per_plant,price_per_tray,min_plants,published,stock")
+                state.listings.forEach { l ->
+                    appendLine("${esc(l.batchId)},${esc(l.crop)},${l.pricePerPlant},${l.pricePerTray ?: ""},${l.minimumPlants},${l.published},${l.plantCount}")
+                }
+            }
+            fun buildIssuesCsv() = buildString {
+                appendLine("id,title,owner,status")
+                state.issues.forEach { iss ->
+                    appendLine("${esc(iss.id)},${esc(iss.title)},${esc(iss.owner)},${esc(iss.status)}")
+                }
+            }
+
+            Button(
+                onClick = {
+                    val zipBytes = java.io.ByteArrayOutputStream().use { bos ->
+                        java.util.zip.ZipOutputStream(bos).use { zos ->
+                            val entries = listOf(
+                                "nursery-batches.csv" to buildBatchesCsv(),
+                                "nursery-spaces.csv" to buildSpacesCsv(),
+                                "nursery-seeds.csv" to buildSeedsCsv(),
+                                "nursery-orders.csv" to buildOrdersCsv(),
+                                "nursery-plant-requests.csv" to buildPlantRequestsCsv(),
+                                "nursery-listings.csv" to buildListingsCsv(),
+                                "nursery-issues.csv" to buildIssuesCsv(),
+                            )
+                            entries.forEach { (name, content) ->
+                                zos.putNextEntry(java.util.zip.ZipEntry(name))
+                                zos.write(NurseryBackendService.toUtf8BomCsvBytes(content))
+                                zos.closeEntry()
+                            }
+                        }
+                        bos.toByteArray()
+                    }
+                    PrintAndShareHelper.shareBytes(context, "krishinest-complete-bundle.zip", "application/zip", zipBytes, "Export Complete 7-CSV Bundle")
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) { Icon(Icons.Filled.Download, null, Modifier.size(18.dp)); Text("  Export Complete Bundle (All 7 UTF-8 BOM CSVs)") }
+
+            OutlinedButton(
+                onClick = {
+                    PrintAndShareHelper.shareBytes(context, "nursery-batches.csv", "text/csv", NurseryBackendService.toUtf8BomCsvBytes(buildBatchesCsv()), "Export Batches CSV")
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
             ) { Icon(Icons.Filled.Download, null, Modifier.size(18.dp)); Text("  Export Batches (${state.batches.size})") }
 
             OutlinedButton(
                 onClick = {
-                    val csv = buildString {
-                        appendLine("name,structure_type,capacity,occupied,sections")
-                        state.sheds.filter { !it.isSample }.forEach { s ->
-                            appendLine("\"${s.name}\",${s.structureType},${s.capacity},${s.occupied},\"${s.sections.joinToString("|")}\"")
-                        }
-                    }
-                    PrintAndShareHelper.shareBytes(context, "nursery-spaces.csv", "text/csv", csv.toByteArray(), "Export Spaces CSV")
+                    PrintAndShareHelper.shareBytes(context, "nursery-spaces.csv", "text/csv", NurseryBackendService.toUtf8BomCsvBytes(buildSpacesCsv()), "Export Spaces CSV")
                 },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
             ) { Icon(Icons.Filled.Download, null, Modifier.size(18.dp)); Text("  Export Growing Spaces (${state.sheds.size})") }
 
             OutlinedButton(
                 onClick = {
-                    val csv = buildString {
-                        appendLine("crop,variety,category,quantity,unit,low_stock_threshold,expiry_date")
-                        state.seeds.forEach { s ->
-                            appendLine("\"${s.crop}\",\"${s.variety}\",${s.category},${s.quantity},${s.unit},${s.lowStockThreshold ?: ""},${s.expiryDate.orEmpty()}")
-                        }
-                    }
-                    PrintAndShareHelper.shareBytes(context, "nursery-seeds.csv", "text/csv", csv.toByteArray(), "Export Seeds CSV")
+                    PrintAndShareHelper.shareBytes(context, "nursery-seeds.csv", "text/csv", NurseryBackendService.toUtf8BomCsvBytes(buildSeedsCsv()), "Export Seeds CSV")
                 },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
             ) { Icon(Icons.Filled.Download, null, Modifier.size(18.dp)); Text("  Export Seed Inventory (${state.seeds.size})") }
 
             OutlinedButton(
                 onClick = {
-                    val csv = buildString {
-                        appendLine("req_id,farmer,crop,plants,subtotal,status,payment_status,created_at")
-                        state.allOrders.forEach { o ->
-                            appendLine("\"${o.requestCode}\",\"${o.farmerName}\",\"${o.crop}\",${o.plants},${o.totalAmount},${o.status},${o.paymentStatus},${o.createdAt}")
-                        }
-                    }
-                    PrintAndShareHelper.shareBytes(context, "nursery-orders.csv", "text/csv", csv.toByteArray(), "Export Orders CSV")
+                    PrintAndShareHelper.shareBytes(context, "nursery-orders.csv", "text/csv", NurseryBackendService.toUtf8BomCsvBytes(buildOrdersCsv()), "Export Orders CSV")
                 },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
             ) { Icon(Icons.Filled.Download, null, Modifier.size(18.dp)); Text("  Export Orders (${state.allOrders.size})") }
+
+            OutlinedButton(
+                onClick = {
+                    PrintAndShareHelper.shareBytes(context, "nursery-plant-requests.csv", "text/csv", NurseryBackendService.toUtf8BomCsvBytes(buildPlantRequestsCsv()), "Export Plant Requests CSV")
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+            ) { Icon(Icons.Filled.Download, null, Modifier.size(18.dp)); Text("  Export Plant Requests (${state.plantRequests.size})") }
+
+            OutlinedButton(
+                onClick = {
+                    PrintAndShareHelper.shareBytes(context, "nursery-listings.csv", "text/csv", NurseryBackendService.toUtf8BomCsvBytes(buildListingsCsv()), "Export Listings CSV")
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+            ) { Icon(Icons.Filled.Download, null, Modifier.size(18.dp)); Text("  Export Listings (${state.listings.size})") }
+
+            OutlinedButton(
+                onClick = {
+                    PrintAndShareHelper.shareBytes(context, "nursery-issues.csv", "text/csv", NurseryBackendService.toUtf8BomCsvBytes(buildIssuesCsv()), "Export Issues CSV")
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+            ) { Icon(Icons.Filled.Download, null, Modifier.size(18.dp)); Text("  Export Issues (${state.issues.size})") }
             Spacer(Modifier.height(14.dp))
         }
     }

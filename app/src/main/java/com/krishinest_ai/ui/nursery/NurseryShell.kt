@@ -1,5 +1,12 @@
 package com.krishinest_ai.ui.nursery
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -53,11 +60,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -70,11 +81,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import com.krishinest_ai.R
 import com.krishinest_ai.backend.NurseryBackendService
 import com.krishinest_ai.data.AlertItem
 import com.krishinest_ai.data.NurseryShed
 import com.krishinest_ai.data.SeedLot
+import com.krishinest_ai.notifications.DeepLinkRouter
+import com.krishinest_ai.notifications.PendingDeepLink
+import com.krishinest_ai.security.SecureScreenEffect
 import com.krishinest_ai.ui.components.AppTextField
 import com.krishinest_ai.ui.components.PrimaryButton
 import com.krishinest_ai.ui.components.SecondaryOutlinedButton
@@ -87,11 +103,16 @@ import com.krishinest_ai.ui.nursery.profile.FullNurseryProfile
 import com.krishinest_ai.ui.nursery.profile.NurseryProfileScreen
 import com.krishinest_ai.ui.nursery.qr.QrCenterScreen
 import com.krishinest_ai.ui.nursery.schemes.NurserySchemesSheet
+import com.krishinest_ai.ui.nursery.tools.AccountPrivacyAndDeleteSheet
+import com.krishinest_ai.ui.nursery.tools.DailyChecklistAndLogsSheet
+import com.krishinest_ai.ui.nursery.tools.SeedCatalogAndCsvSheet
+import com.krishinest_ai.ui.nursery.tools.SmartFieldIntelligenceSheet
 import com.krishinest_ai.ui.session.BiometricHelper
 import com.krishinest_ai.ui.session.SessionUiState
 import com.krishinest_ai.ui.theme.AccentGreen
 import com.krishinest_ai.ui.theme.Sun
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /**
@@ -125,6 +146,7 @@ fun NurseryShell(
     val biometricAvailable = remember(context) { BiometricHelper.canAuthenticate(context) }
 
     if (sessionState.requiresBiometricUnlock && biometricAvailable) {
+        SecureScreenEffect(enabled = true)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -183,7 +205,149 @@ fun NurseryShell(
     val uploadError by nurseryVm.uploadError.collectAsState()
     val spaceSaving by nurseryVm.spaceSaving.collectAsState()
     val profileSettings by nurseryVm.settings.collectAsState()
+    val syncConflicts by nurseryVm.syncConflicts.collectAsState()
+    val pendingDeepLink by DeepLinkRouter.pending.collectAsState()
+    val isTabletWidth = LocalConfiguration.current.screenWidthDp >= 600
     val snackbarHostState = remember { SnackbarHostState() }
+    val shellContext = LocalContext.current
+    val shellScope = rememberCoroutineScope()
+
+    var pendingDocNameForUpload by rememberSaveable { mutableStateOf("Nursery Registration") }
+
+    fun compressImageToMax1600Jpeg(bytes: ByteArray, mime: String): Pair<ByteArray, String> {
+        if (!mime.startsWith("image/")) return bytes to mime
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return bytes to mime
+        val maxSide = maxOf(decoded.width, decoded.height)
+        val scaled = if (maxSide > 1600) {
+            val scale = 1600f / maxSide.toFloat()
+            Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * scale).toInt().coerceAtLeast(1),
+                (decoded.height * scale).toInt().coerceAtLeast(1),
+                true,
+            )
+        } else {
+            decoded
+        }
+        val out = java.io.ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)
+        if (scaled !== decoded) decoded.recycle()
+        return out.toByteArray() to "image/jpeg"
+    }
+
+    fun handlePickedDocUri(uri: Uri?) {
+        if (uri == null) return
+        shellScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    val cr = shellContext.contentResolver
+                    val rawMime = cr.getType(uri)
+                    val fileName = runCatching {
+                        cr.query(uri, null, null, null, null)?.use { c ->
+                            val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (c.moveToFirst() && idx >= 0) c.getString(idx) else null
+                        }
+                    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "document.pdf"
+                    val mime = when {
+                        rawMime == "image/jpg" || rawMime == "image/pjpeg" -> "image/jpeg"
+                        !rawMime.isNullOrBlank() && rawMime != "application/octet-stream" -> rawMime.substringBefore(';')
+                        fileName.endsWith(".png", ignoreCase = true) -> "image/png"
+                        fileName.endsWith(".webp", ignoreCase = true) -> "image/webp"
+                        fileName.endsWith(".jpg", ignoreCase = true) || fileName.endsWith(".jpeg", ignoreCase = true) -> "image/jpeg"
+                        else -> "application/pdf"
+                    }
+                    val rawBytes = cr.openInputStream(uri)?.use { it.readBytes() }
+                        ?: cr.openFileDescriptor(uri, "r")?.use { pfd ->
+                            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+                        }
+                        ?: ByteArray(0)
+                    val (finalBytes, finalMime) = compressImageToMax1600Jpeg(rawBytes, mime)
+                    Triple(fileName, finalMime, finalBytes)
+                }.getOrNull()
+            }
+            if (loaded == null || loaded.third.isEmpty()) {
+                snackbarHostState.showSnackbar("Unable to read selected file. Try choosing a PDF, JPG, or PNG.")
+            } else if (loaded.third.size > 10 * 1024 * 1024) {
+                snackbarHostState.showSnackbar("File exceeds 10 MB limit.")
+            } else {
+                val cleanName = pendingDocNameForUpload.trim().ifBlank { loaded.first.substringBeforeLast('.') }
+                nurseryVm.uploadVerificationDocument(cleanName, loaded.first, loaded.second, loaded.third)
+            }
+        }
+    }
+
+    fun handlePickedPhotoUri(uri: Uri?) {
+        if (uri == null) return
+        shellScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    val cr = shellContext.contentResolver
+                    val rawMime = cr.getType(uri)
+                    val fileName = runCatching {
+                        cr.query(uri, null, null, null, null)?.use { c ->
+                            val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (c.moveToFirst() && idx >= 0) c.getString(idx) else null
+                        }
+                    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "nursery_photo.jpg"
+                    val mime = when {
+                        rawMime == "image/jpg" || rawMime == "image/pjpeg" -> "image/jpeg"
+                        !rawMime.isNullOrBlank() && rawMime != "application/octet-stream" -> rawMime.substringBefore(';')
+                        fileName.endsWith(".png", ignoreCase = true) -> "image/png"
+                        fileName.endsWith(".webp", ignoreCase = true) -> "image/webp"
+                        else -> "image/jpeg"
+                    }
+                    val rawBytes = cr.openInputStream(uri)?.use { it.readBytes() }
+                        ?: cr.openFileDescriptor(uri, "r")?.use { pfd ->
+                            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+                        }
+                        ?: ByteArray(0)
+                    val (finalBytes, finalMime) = compressImageToMax1600Jpeg(rawBytes, mime)
+                    Triple(fileName.substringBeforeLast('.') + ".jpg", finalMime, finalBytes)
+                }.getOrNull()
+            }
+            if (loaded == null || loaded.third.isEmpty()) {
+                snackbarHostState.showSnackbar("Unable to read selected image.")
+            } else if (loaded.third.size > 10 * 1024 * 1024) {
+                snackbarHostState.showSnackbar("Image exceeds 10 MB limit.")
+            } else {
+                nurseryVm.uploadNurseryPhoto(loaded.first, loaded.second, loaded.third)
+            }
+        }
+    }
+
+    // Hoisted multi-tier pickers at NurseryShell root (OpenDocument -> GetContent -> PickVisualMedia -> Camera)
+    val docOpenLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        handlePickedDocUri(uri)
+    }
+    val docGetContentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        handlePickedDocUri(uri)
+    }
+    val docVisualMediaLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        handlePickedDocUri(uri)
+    }
+    val docCameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp: Bitmap? ->
+        if (bmp == null) return@rememberLauncherForActivityResult
+        shellScope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                java.io.ByteArrayOutputStream().use { bos ->
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 90, bos)
+                    bos.toByteArray()
+                }
+            }
+            val cleanName = pendingDocNameForUpload.trim().ifBlank { "Document_Photo" }
+            nurseryVm.uploadVerificationDocument(cleanName, "$cleanName.jpg", "image/jpeg", bytes)
+        }
+    }
+
+    val photoVisualMediaLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        handlePickedPhotoUri(uri)
+    }
+    val photoGetContentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        handlePickedPhotoUri(uri)
+    }
+    val photoOpenLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        handlePickedPhotoUri(uri)
+    }
 
     var currentTab by rememberSaveable { mutableStateOf(NurseryTab.HOME) }
     var marketSegment by rememberSaveable { mutableIntStateOf(0) } // 0=Insights, 1=Orders, 2=Requests, 3=Listings, 4=Reviews
@@ -228,6 +392,52 @@ fun NurseryShell(
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var selectedSchemeId by remember { mutableStateOf<String?>(null) }
     var activeToolPreview by remember { mutableStateOf<String?>(null) }
+    var showDailyOpsSheet by remember { mutableStateOf(false) }
+    var dailyOpsInitialTab by remember { mutableIntStateOf(0) }
+    var showSeedCatalogCsvSheet by remember { mutableStateOf(false) }
+    var showSmartFieldAiSheet by remember { mutableStateOf(false) }
+    var showPrivacyAccountSheet by remember { mutableStateOf(false) }
+    var showConflictDialog by remember { mutableStateOf(true) }
+
+    LaunchedEffect(syncConflicts.size) {
+        if (syncConflicts.isNotEmpty()) showConflictDialog = true
+    }
+
+    // Route FCM push taps, Android App Links & Launcher Shortcuts straight to the target screen
+    LaunchedEffect(pendingDeepLink) {
+        when (pendingDeepLink) {
+            is PendingDeepLink.OrderDetail, PendingDeepLink.ShortcutOrders -> {
+                marketSegment = 1
+                marketNavCounter++
+                currentTab = NurseryTab.MARKET
+                DeepLinkRouter.consume()
+            }
+            is PendingDeepLink.PlantRequestDetail -> {
+                marketSegment = 2
+                marketNavCounter++
+                currentTab = NurseryTab.MARKET
+                DeepLinkRouter.consume()
+            }
+            PendingDeepLink.SeedsInventory -> {
+                showSeedsSheet = true
+                DeepLinkRouter.consume()
+            }
+            PendingDeepLink.ShortcutAddBatch -> {
+                showAddBatchSheet = true
+                DeepLinkRouter.consume()
+            }
+            PendingDeepLink.ShortcutScanQr, is PendingDeepLink.PassportVerify -> {
+                activeBatchToolTitle = "Scan QR"
+                DeepLinkRouter.consume()
+            }
+            is PendingDeepLink.PublicNursery -> {
+                qrInitialTab = 0
+                showQrCenter = true
+                DeepLinkRouter.consume()
+            }
+            null -> Unit
+        }
+    }
 
     // Seed header from SessionViewModel profile immediately (zero-flicker before network refresh)
     LaunchedEffect(
@@ -265,7 +475,7 @@ fun NurseryShell(
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner, profileSettings.lowDataMode) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            nurseryVm.refresh(silent = false)
+            nurseryVm.refresh(silent = !state.isInitialLoading)
             if (!profileSettings.lowDataMode) {
                 while (true) {
                     delay(60_000L)
@@ -327,6 +537,25 @@ fun NurseryShell(
                 qrInitialTab = 0
                 showQrCenter = true
             }
+            toolName == "Daily checklist" -> {
+                dailyOpsInitialTab = 0
+                showDailyOpsSheet = true
+            }
+            toolName == "Spray & fertigation log" -> {
+                dailyOpsInitialTab = 1
+                showDailyOpsSheet = true
+            }
+            toolName == "Batch cost & profit" -> {
+                dailyOpsInitialTab = 2
+                showDailyOpsSheet = true
+            }
+            toolName == "Photo journal" -> {
+                dailyOpsInitialTab = 3
+                showDailyOpsSheet = true
+            }
+            toolName == "Seed catalog & CSV" -> showSeedCatalogCsvSheet = true
+            toolName == "Smart field AI" -> showSmartFieldAiSheet = true
+            toolName == "Privacy & Account" -> showPrivacyAccountSheet = true
             toolName.contains("Assistant", ignoreCase = true) -> showAssistantSheet = true
             toolName.contains("QR", ignoreCase = true) ||
                 toolName.contains("Passport", ignoreCase = true) ||
@@ -352,7 +581,27 @@ fun NurseryShell(
             .fillMaxSize()
             .background(colors.background),
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            // Adaptive NavigationRail on tablets & foldables >= 600dp (Section 5.9)
+            if (isTabletWidth) {
+                NavigationRail(
+                    containerColor = colors.surface,
+                    modifier = Modifier.statusBarsPadding().navigationBarsPadding(),
+                ) {
+                    NurseryTab.entries.forEach { tab ->
+                        NavigationRailItem(
+                            selected = currentTab == tab,
+                            onClick = {
+                                if (tab == NurseryTab.MARKET && currentTab != NurseryTab.MARKET) marketNavCounter++
+                                currentTab = tab
+                            },
+                            icon = { Icon(if (currentTab == tab) tab.selectedIcon else tab.unselectedIcon, contentDescription = tab.label) },
+                            label = { Text(tab.label) },
+                        )
+                    }
+                }
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxSize()) {
             when (currentTab) {
                 NurseryTab.HOME -> NurseryHomeScreen(
                     state = state,
@@ -456,19 +705,63 @@ fun NurseryShell(
                         onToggleLowData = nurseryVm::setLowDataMode,
                         onUpdateNotif = nurseryVm::updateNotificationPrefs,
                         onChangePassword = nurseryVm::sendPasswordReset,
+                        onChangeEmailDirect = nurseryVm::changeAccountEmail,
+                        onChangePasswordDirect = nurseryVm::changeAccountPassword,
                         onOpenTool = ::openTool,
                         profileBusy = profileSaving,
                         uploadErrorMessage = uploadError,
                         documentNames = documentNames,
                         onRemoveDocument = nurseryVm::removeVerificationDocument,
-                        onUploadDocument = nurseryVm::uploadVerificationDocument,
-                        onUploadPhoto = nurseryVm::uploadNurseryPhoto,
+                        onPickAndUploadDocument = { docName ->
+                            pendingDocNameForUpload = docName
+                            var lastErr: Throwable? = null
+                            val launched = runCatching {
+                                docOpenLauncher.launch(arrayOf("application/pdf", "image/jpeg", "image/png", "image/webp"))
+                            }.onFailure { lastErr = it }.isSuccess || runCatching {
+                                docGetContentLauncher.launch("application/pdf")
+                            }.onFailure { lastErr = it }.isSuccess || runCatching {
+                                docGetContentLauncher.launch("*/*")
+                            }.onFailure { lastErr = it }.isSuccess || runCatching {
+                                docVisualMediaLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }.onFailure { lastErr = it }.isSuccess || runCatching {
+                                docCameraLauncher.launch(null)
+                            }.onFailure { lastErr = it }.isSuccess
+                            if (!launched) {
+                                val detail = lastErr?.localizedMessage?.takeIf { it.isNotBlank() }
+                                shellScope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (detail != null) "Unable to open file picker: $detail"
+                                        else "Could not open system document, gallery, or camera picker.",
+                                    )
+                                }
+                            }
+                        },
+                        onPickAndUploadPhoto = {
+                            var lastErr: Throwable? = null
+                            val launched = runCatching {
+                                photoVisualMediaLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }.onFailure { lastErr = it }.isSuccess || runCatching {
+                                photoGetContentLauncher.launch("image/*")
+                            }.onFailure { lastErr = it }.isSuccess || runCatching {
+                                photoOpenLauncher.launch(arrayOf("image/jpeg", "image/png", "image/webp"))
+                            }.onFailure { lastErr = it }.isSuccess
+                            if (!launched) {
+                                val detail = lastErr?.localizedMessage?.takeIf { it.isNotBlank() }
+                                shellScope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (detail != null) "Unable to open gallery: $detail"
+                                        else "Could not open gallery or photo picker.",
+                                    )
+                                }
+                            }
+                        },
                         onRemovePhoto = nurseryVm::removeNurseryPhoto,
                         onResolveFileUrl = nurseryVm::getFileSignedUrl,
                         customServerUrl = nurseryVm.getCustomServerUrl(),
                         onSaveServerUrl = nurseryVm::setCustomServerUrl,
                     onSignOut = onSignOut,
                 )
+            }
             }
         }
 
@@ -478,23 +771,25 @@ fun NurseryShell(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 92.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = if (isTabletWidth) 24.dp else 92.dp),
         )
 
-        // Floating dark pill bottom navigation bar
-        NurseryFloatingPillNavBar(
-            currentTab = currentTab,
-            marketBadgeCount = state.newOrdersCount + state.newPlantRequestsCount,
-            onSelectTab = { tab ->
-                if (tab == NurseryTab.MARKET && currentTab != NurseryTab.MARKET) {
-                    marketNavCounter++
-                }
-                currentTab = tab
-            },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding(),
-        )
+        // Floating dark pill bottom navigation bar (phones < 600dp)
+        if (!isTabletWidth) {
+            NurseryFloatingPillNavBar(
+                currentTab = currentTab,
+                marketBadgeCount = state.newOrdersCount + state.newPlantRequestsCount,
+                onSelectTab = { tab ->
+                    if (tab == NurseryTab.MARKET && currentTab != NurseryTab.MARKET) {
+                        marketNavCounter++
+                    }
+                    currentTab = tab
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding(),
+            )
+        }
 
         // Bottom-right icon-only RAG trigger with confetti sparkles on Home
         if (currentTab == NurseryTab.HOME) {
@@ -765,7 +1060,93 @@ fun NurseryShell(
     if (showReportsSheet) {
         ReportsExportSheet(
             state = state,
+            onDownloadReportPdf = nurseryVm::downloadEnterpriseReportPdf,
             onDismiss = { showReportsSheet = false },
+        )
+    }
+
+    if (showDailyOpsSheet) {
+        DailyChecklistAndLogsSheet(
+            initialTab = dailyOpsInitialTab,
+            batches = state.batches,
+            onOpenFertigationTool = {
+                showDailyOpsSheet = false
+                soilHubInitialTab = 2
+                showSoilHubSheet = true
+            },
+            onDismiss = { showDailyOpsSheet = false },
+        )
+    }
+
+    if (showSeedCatalogCsvSheet) {
+        SeedCatalogAndCsvSheet(
+            onImportSeedLot = { crop, variety, cat, qty, unit, threshold ->
+                nurseryVm.createSeedLot(
+                    crop = crop,
+                    variety = variety,
+                    category = cat,
+                    quantity = qty,
+                    unit = unit,
+                    lowStockThreshold = threshold,
+                    onDone = {},
+                )
+            },
+            onDismiss = { showSeedCatalogCsvSheet = false },
+        )
+    }
+
+    if (showSmartFieldAiSheet) {
+        SmartFieldIntelligenceSheet(
+            state = state,
+            onRunCloudScan = nurseryVm::runPlantScan,
+            onApplyTrayCountToBatch = { batchId, newCount ->
+                val b = state.batches.firstOrNull { it.id == batchId } ?: return@SmartFieldIntelligenceSheet
+                nurseryVm.saveBatchFull(
+                    existingId = b.id,
+                    batchName = b.batchName,
+                    crop = b.crop,
+                    variety = b.variety,
+                    sowingDate = b.sowingDate ?: LocalDate.now().toString(),
+                    plantingDate = b.plantingDate,
+                    expectedReadyDate = b.expectedReadyDate,
+                    seasonalSuitability = b.seasonalSuitability,
+                    seedQty = b.seedQuantity.coerceAtLeast(1),
+                    germinated = b.germinatedCount,
+                    plantCount = newCount,
+                    trayCount = b.trayCount,
+                    plantsPerTray = b.plantsPerTray,
+                    stage = b.growthStage,
+                    shedId = b.shedId,
+                    section = b.section,
+                    status = b.status,
+                    seedLotId = b.seedLotId,
+                    photoFileIds = b.photoFileIds,
+                    notes = "${b.notes}\n[AI Tray Count: $newCount]".trim(),
+                    revision = b.revision,
+                    onConflict409 = { nurseryVm.refresh(silent = false) },
+                    onDone = {},
+                )
+            },
+            onDismiss = { showSmartFieldAiSheet = false },
+        )
+    }
+
+    if (showPrivacyAccountSheet) {
+        AccountPrivacyAndDeleteSheet(
+            isOnline = state.isOnline,
+            onExportData = nurseryVm::exportMyAccountJson,
+            onDeleteAccount = nurseryVm::deleteMyAccountPermanent,
+            onAccountDeletedSignOut = onSignOut,
+            onDismiss = { showPrivacyAccountSheet = false },
+        )
+    }
+
+    if (showConflictDialog && syncConflicts.isNotEmpty()) {
+        ConflictResolutionDialog(
+            conflicts = syncConflicts,
+            onKeepMine = nurseryVm::resolveConflictKeepMine,
+            onUseServer = nurseryVm::resolveConflictUseServer,
+            onDismiss = { showConflictDialog = false },
         )
     }
 

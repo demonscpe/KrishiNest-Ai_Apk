@@ -693,10 +693,8 @@ fun SeedlingCsvImportSheet(
         }
     }
 
-    val uploadCsvLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun handlePickedCsvUri(uri: Uri?) {
+        if (uri == null) return
         scope.launch {
             val fileName = runCatching {
                 context.contentResolver.query(uri, null, null, null, null)?.use { c ->
@@ -716,6 +714,14 @@ fun SeedlingCsvImportSheet(
             runCsvImport(bytes.toString(Charsets.UTF_8))
         }
     }
+
+    val uploadCsvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? -> handlePickedCsvUri(uri) }
+
+    val uploadCsvFallbackLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri: Uri? -> handlePickedCsvUri(uri) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -766,11 +772,25 @@ fun SeedlingCsvImportSheet(
                 }
                 Button(
                     onClick = {
-                        runCatching { uploadCsvLauncher.launch(arrayOf("*/*")) }
-                            .onFailure {
-                                reportSummary = "Could not open file picker."
-                                reportErrors = listOf(it.message ?: "No file picker found. Use Paste CSV text below.")
-                            }
+                        var lastErr: Throwable? = null
+                        val opened = runCatching {
+                            uploadCsvLauncher.launch(
+                                arrayOf(
+                                    "text/csv",
+                                    "text/comma-separated-values",
+                                    "application/csv",
+                                    "application/vnd.ms-excel",
+                                    "text/plain",
+                                    "application/octet-stream",
+                                ),
+                            )
+                        }.onFailure { lastErr = it }.isSuccess || runCatching {
+                            uploadCsvFallbackLauncher.launch("*/*")
+                        }.onFailure { lastErr = it }.isSuccess
+                        if (!opened) {
+                            reportSummary = "Could not open file picker."
+                            reportErrors = listOf(lastErr?.localizedMessage ?: "No file picker found. Use Paste CSV text below.")
+                        }
                     },
                     enabled = !busy,
                     shape = RoundedCornerShape(12.dp),

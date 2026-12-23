@@ -30,6 +30,7 @@ import com.krishinest_ai.data.WeatherSummary
 import com.krishinest_ai.ui.nursery.profile.FullNurseryProfile
 import com.krishinest_ai.ui.nursery.profile.ProfileSettingsState
 import com.krishinest_ai.ui.nursery.schemes.SchemeEvaluationResult
+import com.krishinest_ai.widget.KrishiNestWidgetProvider
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,6 +69,9 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
 
     private val _marketBusy = MutableStateFlow(false)
     val marketBusy: StateFlow<Boolean> = _marketBusy.asStateFlow()
+
+    private val _syncConflicts = MutableStateFlow<List<QueuedMutation>>(emptyList())
+    val syncConflicts: StateFlow<List<QueuedMutation>> = _syncConflicts.asStateFlow()
 
     private val _settings = MutableStateFlow(
         ProfileSettingsState(
@@ -169,6 +173,29 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         }
+    }
+
+    suspend fun changeAccountEmail(currentPassword: String, newEmail: String): ApiResult<String> {
+        val token = resolveToken() ?: return ApiResult.Error("Session expired — please sign in again.")
+        val res = backendService.changeEmail(token, currentPassword, newEmail)
+        if (res is ApiResult.Success) {
+            _state.value = _state.value.copy(actionMessage = res.data)
+        }
+        return res
+    }
+
+    suspend fun changeAccountPassword(currentPassword: String, newPassword: String): ApiResult<String> {
+        val token = resolveToken() ?: return ApiResult.Error("Session expired — please sign in again.")
+        val res = backendService.changePassword(token, currentPassword, newPassword)
+        if (res is ApiResult.Success) {
+            _state.value = _state.value.copy(actionMessage = res.data)
+        }
+        return res
+    }
+
+    suspend fun downloadEnterpriseReportPdf(slug: String): ApiResult<ByteArray> {
+        val token = resolveToken() ?: return ApiResult.Error("Session expired — please sign in again.")
+        return backendService.downloadEnterpriseReportPdf(token, slug)
     }
 
     fun sendPasswordReset(email: String) {
@@ -408,7 +435,16 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                 val alerts = (alertsRes as? ApiResult.Success)?.data ?: _state.value.alerts
 
                 if (anySuccess) {
-                    cache.saveSnapshot(batches, sheds, seeds, orders, listings)
+                    cache.saveSnapshot(
+                        batches = batches,
+                        sheds = sheds,
+                        seeds = seeds,
+                        orders = orders,
+                        listings = listings,
+                        requests = plantReqs,
+                        issues = issues,
+                        alerts = alerts,
+                    )
                 }
 
                 val base = _state.value.copy(
@@ -442,6 +478,16 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                     shedsError = (shedsRes as? ApiResult.Error)?.message,
                     batchesError = (batchesRes as? ApiResult.Error)?.message,
                     errorMessage = if (!anySuccess && batchesRes is ApiResult.Error) batchesRes.message else null,
+                )
+                val snap = _state.value
+                val weatherLine = snap.weather?.let { "${it.tempC}°C · Rain ${it.rainChancePercent}% — ${it.tip}" }
+                    ?: "Grow smarter. Trace every plant."
+                KrishiNestWidgetProvider.saveSnapshotAndRefresh(
+                    context = getApplication(),
+                    title = snap.nurseryName.ifBlank { "KrishiNest AI Nursery" },
+                    ordersCount = snap.newOrdersCount,
+                    lowStockCount = snap.lowStockCount,
+                    weatherLine = weatherLine,
                 )
             }
         }
@@ -1582,31 +1628,109 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
 
     private suspend fun flushOfflineQueue(token: String) {
         val queue = cache.loadQueue()
-        if (queue.isEmpty()) return
+        if (queue.isEmpty()) {
+            _syncConflicts.value = emptyList()
+            return
+        }
         val remaining = mutableListOf<QueuedMutation>()
         var syncedCount = 0
         for (item in queue) {
+            if (item.status == "conflict_409") {
+                remaining.add(item)
+                continue
+            }
             val json = runCatching { org.json.JSONObject(item.payloadJson) }.getOrNull() ?: continue
-            val res = when (item.kind) {
+            val res: ApiResult<*> = when (item.kind) {
                 "create_batch" -> backendService.saveBatchRaw(token, null, json)
                 "update_batch" -> backendService.saveBatchRaw(token, item.targetId, json)
                 "create_shed" -> backendService.saveShedRaw(token, null, json)
                 "update_shed" -> backendService.saveShedRaw(token, item.targetId, json)
+                "create_seed" -> backendService.saveSeedLotRaw(token, null, json)
+                "update_seed" -> backendService.saveSeedLotRaw(token, item.targetId, json)
+                "stock_update" -> backendService.bulkUpdateBatchStock(
+                    token,
+                    listOf(
+                        NurseryBackendService.BulkStockItem(
+                            batchId = item.targetId,
+                            plantCount = json.optInt("plant_count", 0),
+                            reason = json.optString("reason", "offline_stock_update"),
+                        ),
+                    ),
+                )
+                "create_issue" -> backendService.createIssue(
+                    token = token,
+                    title = json.optString("title", "Field issue"),
+                    owner = json.optString("owner", "Owner"),
+                )
+                "order_status" -> backendService.updateOrderStatus(
+                    token = token,
+                    orderId = item.targetId,
+                    status = json.optString("status", "confirmed"),
+                    reason = json.optString("reason", ""),
+                    cashCollected = json.optBoolean("cash_collected", false),
+                )
+                "qr_scan" -> ApiResult.Success(Unit)
                 else -> ApiResult.Success(Unit)
             }
-            if (res is ApiResult.Success) {
-                syncedCount++
-            } else if (res is ApiResult.Error && res.isNetworkError) {
-                remaining.add(item)
+            when {
+                res is ApiResult.Success -> syncedCount++
+                res is ApiResult.Error && res.statusCode == 409 -> {
+                    remaining.add(item.copy(status = "conflict_409", conflictMessage = res.message))
+                }
+                res is ApiResult.Error && res.isNetworkError -> {
+                    remaining.add(item)
+                }
             }
         }
         cache.saveQueue(remaining)
+        _syncConflicts.value = remaining.filter { it.status == "conflict_409" }
+        _state.value = _state.value.copy(queuedCount = remaining.size)
         if (syncedCount > 0) {
             _state.value = _state.value.copy(
-                queuedCount = remaining.size,
                 actionMessage = "Synced $syncedCount offline edit${if (syncedCount > 1) "s" else ""}.",
             )
         }
+    }
+
+    fun resolveConflictUseServer(item: QueuedMutation) {
+        val updated = cache.loadQueue().filterNot { it.id == item.id }
+        cache.saveQueue(updated)
+        _syncConflicts.value = updated.filter { it.status == "conflict_409" }
+        _state.value = _state.value.copy(queuedCount = updated.size, actionMessage = "Kept server version.")
+        refresh(silent = true)
+    }
+
+    fun resolveConflictKeepMine(item: QueuedMutation) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: return@launch
+            val json = runCatching { org.json.JSONObject(item.payloadJson) }.getOrNull() ?: return@launch
+            // Align revision with latest known server revision so overwrite succeeds cleanly
+            when (item.kind) {
+                "update_batch" -> {
+                    val latestRev = (api.getBatches(token) as? ApiResult.Success)?.data
+                        ?.firstOrNull { it.id == item.targetId }?.revision
+                    if (latestRev != null) json.put("revision", latestRev)
+                }
+                "update_seed" -> {
+                    json.remove("revision")
+                }
+            }
+            val resetItem = item.copy(payloadJson = json.toString(), status = "pending", conflictMessage = "")
+            val updated = cache.loadQueue().map { if (it.id == item.id) resetItem else it }
+            cache.saveQueue(updated)
+            flushOfflineQueue(token)
+            refresh(silent = true)
+        }
+    }
+
+    suspend fun exportMyAccountJson(): ApiResult<String> {
+        val token = resolveToken() ?: return ApiResult.Error("Sign in required.")
+        return backendService.exportMyAccountData(token)
+    }
+
+    suspend fun deleteMyAccountPermanent(): ApiResult<String> {
+        val token = resolveToken() ?: return ApiResult.Error("Sign in required.")
+        return backendService.deleteMyAccount(token)
     }
 
     fun createBatch(

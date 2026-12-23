@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Allows plain HTTP to changing PC hotspot / LAN IPs during local testing without rebuilding -->
-    <base-config cleartextTrafficPermitted="true" />
+    <!-- Release default: HTTPS only; cleartext HTTP is strictly rejected (Section 1.2) -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
 </network-security-config>

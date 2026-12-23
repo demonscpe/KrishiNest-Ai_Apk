@@ -70,6 +70,7 @@ import com.krishinest_ai.data.MarketplaceOrder
 import com.krishinest_ai.data.NurseryHomeState
 import com.krishinest_ai.data.PlantRequestItem
 import com.krishinest_ai.ui.components.AppTextField
+import com.krishinest_ai.ui.components.CardListSkeletonLayout
 import com.krishinest_ai.ui.nursery.qr.PrintAndShareHelper
 import com.krishinest_ai.ui.theme.AccentGreen
 import com.krishinest_ai.ui.theme.Sun
@@ -256,7 +257,9 @@ fun OrdersMainScreen(
             onRefresh = onRefresh,
             modifier = Modifier.weight(1f),
         ) {
-            if (segment == 0) {
+            if (state.isInitialLoading && state.allOrders.isEmpty() && state.plantRequests.isEmpty()) {
+                CardListSkeletonLayout()
+            } else if (segment == 0) {
                 OrdersSegmentBody(
                     state = state,
                     initialStatusFilter = initialStatusFilter,

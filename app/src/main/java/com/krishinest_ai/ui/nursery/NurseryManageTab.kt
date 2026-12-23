@@ -24,9 +24,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Grass
@@ -110,6 +113,7 @@ fun NurseryManageTab(
         "Stock and inventory" to listOf(
             NurseryToolTile("Stock update", "Stock update", "Adjust plant counts", Icons.Filled.EditNote),
             NurseryToolTile("Seeds", "Seeds (${state.seeds.size})", if (lowSeeds > 0) "$lowSeeds low stock" else "Lots & expiry", Icons.Filled.Inventory2),
+            NurseryToolTile("Seed catalog & CSV", "Seed CSV & Grade", "ICAR catalog & 100-row CSV", Icons.Filled.Inventory2),
             NurseryToolTile("Tray management", "Tray management", "Trays & labels", Icons.Filled.GridView),
             NurseryToolTile("Soil & Media", "Soil & Media", "Cocopeat, pH & EC", Icons.Filled.Science),
         ),
@@ -118,8 +122,10 @@ fun NurseryManageTab(
             NurseryToolTile("Plant quality", "Plant quality", "AI tray grading", Icons.Filled.AutoAwesome),
             NurseryToolTile("Growth predictions", "Growth forecast", "Ready-date AI", Icons.AutoMirrored.Filled.TrendingUp),
             NurseryToolTile("Plant scan", "Plant scan", "Leaf & pest AI", Icons.Filled.DocumentScanner),
+            NurseryToolTile("Smart field AI", "Offline Leaf & OCR", "On-device AI & tray count", Icons.Filled.AutoAwesome),
             NurseryToolTile("Tray fertigation", "Tray fertigation", "ICAR soluble NPK & PDF", Icons.Filled.WaterDrop),
             NurseryToolTile("Horticulture crops", "Crop suitability", "Soil/Media crop match", Icons.Filled.Grass),
+            NurseryToolTile("Photo journal", "Photo journal", "Dated batch compare", Icons.Filled.AddAPhoto),
         ),
         "QR and traceability" to listOf(
             NurseryToolTile("QR Center", "QR generator", "Nursery & listings", Icons.Filled.QrCode2),
@@ -138,6 +144,9 @@ fun NurseryManageTab(
             NurseryToolTile("Reports and exports", "Reports (CSV)", "Batches, seeds, orders", Icons.Filled.Assessment),
         ),
         "Operations" to listOf(
+            NurseryToolTile("Daily checklist", "Daily checklist", "Watering & reminders", Icons.Filled.Checklist),
+            NurseryToolTile("Spray & fertigation log", "Spray & fert log", "Doses & batch sprays", Icons.Filled.Science),
+            NurseryToolTile("Batch cost & profit", "Cost & profit", "Per-plant margin", Icons.Filled.Calculate),
             NurseryToolTile("Manual orders", "Manual orders", "Walk-in sales", Icons.Filled.Receipt),
             NurseryToolTile("Issues & Tasks", "Issues log", "$openIssues open", Icons.Filled.BugReport),
             NurseryToolTile("Weather", "Weather", weatherSub, Icons.Filled.WbSunny),

@@ -283,6 +283,8 @@ fun LanguagePickerButton(
     val label = when (currentLanguage) {
         "te" -> "తెలుగు"
         "hi" -> "हिन्दी"
+        "ta" -> "தமிழ்"
+        "kn" -> "ಕನ್ನಡ"
         else -> "EN"
     }
     val colors = MaterialTheme.colorScheme
@@ -331,6 +333,14 @@ fun LanguagePickerButton(
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.lang_hi)) },
                 onClick = { expanded = false; onSelectLanguage("hi") },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.lang_ta)) },
+                onClick = { expanded = false; onSelectLanguage("ta") },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.lang_kn)) },
+                onClick = { expanded = false; onSelectLanguage("kn") },
             )
         }
     }

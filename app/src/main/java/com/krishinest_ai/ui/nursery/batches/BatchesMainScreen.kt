@@ -85,6 +85,7 @@ import com.krishinest_ai.data.NurseryBatch
 import com.krishinest_ai.data.NurseryHomeState
 import com.krishinest_ai.data.NurseryShed
 import com.krishinest_ai.ui.components.AppTextField
+import com.krishinest_ai.ui.components.CardListSkeletonLayout
 import com.krishinest_ai.ui.components.PrimaryButton
 import com.krishinest_ai.ui.theme.AccentGreen
 import java.text.NumberFormat
@@ -325,7 +326,9 @@ fun BatchesMainScreen(
                 onRefresh = onRefresh,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
-                if (segment == 0) {
+                if (state.isInitialLoading && realSheds.isEmpty() && realBatches.isEmpty()) {
+                    CardListSkeletonLayout()
+                } else if (segment == 0) {
                     val totalCap = realSheds.sumOf { it.capacity }.coerceAtLeast(1)
                     val totalOcc = realSheds.sumOf { it.occupied }
                     val fullPct = ((totalOcc.toFloat() / totalCap) * 100).toInt().coerceIn(0, 100)

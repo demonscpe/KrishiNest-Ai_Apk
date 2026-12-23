@@ -1,0 +1,53 @@
+<resources>
+    <string name="app_name">KrishiNest AI</string>
+    <string name="brand_name">KrishiNest AI</string>
+    <string name="splash_tagline">ಚುರುಕಾಗಿ ಬೆಳೆಯಿರಿ. ಪ್ರತಿ ಸಸಿಯನ್ನು ಟ್ರ್ಯಾಕ್ ಮಾಡಿ.</string>
+    <string name="splash_footer">from Rajesh · v1.0</string>
+
+    <string name="back">ಹಿಂದೆ</string>
+    <string name="skip">ಬಿಟ್ಟುಬಿಡಿ</string>
+    <string name="next">ಮುಂದೆ</string>
+    <string name="get_started">ಪ್ರಾರಂಭಿಸಿ</string>
+    <string name="continue_label">ಮುಂದುವರಿಸಿ</string>
+    <string name="cancel">ರದ್ದುಮಾಡಿ</string>
+    <string name="send_link">ಮರುಹೊಂದಿಸುವ ಲಿಂಕ್ ಕಳುಹಿಸಿ</string>
+    <string name="no_internet">ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕವಿಲ್ಲ</string>
+    <string name="try_again">ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ</string>
+    <string name="lang_en">English</string>
+    <string name="lang_te">తెలుగు</string>
+    <string name="lang_hi">हिन्दी</string>
+    <string name="lang_ta">தமிழ்</string>
+    <string name="lang_kn">ಕನ್ನಡ</string>
+
+    <string name="onboard_title_1">ಪರಿಶೀಲಿಸಿದ ನರ್ಸರಿಗಳಿಂದ ಆರೋಗ್ಯಕರ ಸಸಿಗಳನ್ನು ಖರೀದಿಸಿ</string>
+    <string name="onboard_desc_1">ಹತ್ತಿರದ ನರ್ಸರಿಗಳನ್ನು ಹುಡುಕಿ, ಬೆಲೆಗಳನ್ನು ಹೋಲಿಸಿ ಮತ್ತು ಬಲವಾದ ಸಸಿಗಳನ್ನು ಆರ್ಡರ್ ಮಾಡಿ.</string>
+    <string name="onboard_title_2">ಬ್ಯಾಚ್‌ಗಳು, ಆರ್ಡರ್‌ಗಳು ಮತ್ತು ಪಟ್ಟಿಗಳನ್ನು ಒಂದೇ ಸ್ಥಳದಲ್ಲಿ ನಿರ್ವಹಿಸಿ</string>
+    <string name="onboard_desc_2">ಬೀಜ ಟ್ರೇಗಳು, ಬೆಳವಣಿಗೆಯ ಹಂತಗಳು ಮತ್ತು ರೈತರ ಆರ್ಡರ್‌ಗಳನ್ನು ಸುಲಭವಾಗಿ ಟ್ರ್ಯಾಕ್ ಮಾಡಿ.</string>
+    <string name="onboard_title_3">ಟ್ರೇ QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಸಸಿಯ ಸಂಪೂರ್ಣ ಇತಿಹಾಸವನ್ನು ನೋಡಿ</string>
+    <string name="onboard_desc_3">ನಾಟಿ ಮಾಡುವ ಮೊದಲು ಮೂಲ, ಆರೋಗ್ಯ ಮತ್ತು ಗುಣಮಟ್ಟದ ಪಾಸ್‌ಪೋರ್ಟ್ ದಾಖಲೆಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.</string>
+
+    <string name="welcome_title">KrishiNest ಗೆ ಸ್ವಾಗತ</string>
+    <string name="welcome_subtitle">ಸ್ಮಾರ್ಟ್ ನರ್ಸರಿಗಳು, ಆರೋಗ್ಯಕರ ಸಸಿಗಳು, ಬೀಜದಿಂದ ಹೊಲದವರೆಗೆ ಟ್ರ್ಯಾಕಿಂಗ್.</string>
+    <string name="login_button">ಲಾಗಿನ್</string>
+    <string name="create_account">ಖಾತೆ ರಚಿಸಿ</string>
+
+    <string name="welcome_back">ಮತ್ತೆ ಸ್ವಾಗತ</string>
+    <string name="login_subtitle">ಮುಂದುವರಿಸಲು ಲಾಗಿನ್ ಮಾಡಿ</string>
+    <string name="email_label">ಇಮೇಲ್ ವಿಳಾಸ</string>
+    <string name="password_label">ಪಾಸ್‌ವರ್ಡ್</string>
+    <string name="forgot_password">ಪಾಸ್‌ವರ್ಡ್ ಮರೆತಿರುವಿರಾ?</string>
+    <string name="new_here">ಹೊಸಬರೇ?</string>
+    <string name="unlock_biometric">ಬಯೋಮೆಟ್ರಿಕ್‌ನೊಂದಿಗೆ ಅನ್‌ಲಾಕ್ ಮಾಡಿ</string>
+    <string name="biometric_title">KrishiNest AI ಅನ್‌ಲಾಕ್ ಮಾಡಿ</string>
+    <string name="biometric_subtitle">ಮುಂದುವರಿಸಲು ನಿಮ್ಮ ಗುರುತನ್ನು ದೃಢೀಕರಿಸಿ</string>
+    <string name="biometric_use_password">ಪಾಸ್‌ವರ್ಡ್ ಬಳಸಿ</string>
+    <string name="choose_role_title">ನಾನು ಒಬ್ಬ…</string>
+    <string name="farmer_role">ರೈತ</string>
+    <string name="nursery_role">ನರ್ಸರಿ ಮಾಲೀಕ</string>
+    <string name="farmer_home_title">ರೈತ ಮುಖಪುಟ</string>
+    <string name="nursery_home_title">ನರ್ಸರಿ ಮುಖಪುಟ</string>
+    <string name="sign_out">ಸೈನ್ ಔಟ್</string>
+    <string name="language_label">ಭಾಷೆ</string>
+    <string name="switch_to_light">ಬೆಳಕಿನ ಮೋಡ್</string>
+    <string name="switch_to_dark">ಡಾರ್ಕ್ ಮೋಡ್</string>
+</resources>

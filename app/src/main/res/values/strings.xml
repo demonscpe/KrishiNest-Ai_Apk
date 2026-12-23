@@ -17,6 +17,8 @@
     <string name="lang_en">English</string>
     <string name="lang_te">తెలుగు</string>
     <string name="lang_hi">हिन्दी</string>
+    <string name="lang_ta">தமிழ்</string>
+    <string name="lang_kn">ಕನ್ನಡ</string>
 
     <!-- Onboarding -->
     <string name="onboard_title_1">Buy healthy seedlings from verified nurseries</string>
@@ -162,4 +164,12 @@
     <string name="status_rejected">Verification rejected</string>
     <string name="status_unverified">Not verified yet</string>
     <string name="dismiss">Dismiss</string>
+
+    <!-- Launcher Shortcuts (Section 5.2) -->
+    <string name="shortcut_scan_qr_short">Scan QR</string>
+    <string name="shortcut_scan_qr_long">Scan tray or passport QR</string>
+    <string name="shortcut_add_batch_short">+ Batch</string>
+    <string name="shortcut_add_batch_long">Create new seedling batch</string>
+    <string name="shortcut_orders_short">Orders</string>
+    <string name="shortcut_orders_long">View incoming seedling orders</string>
 </resources>

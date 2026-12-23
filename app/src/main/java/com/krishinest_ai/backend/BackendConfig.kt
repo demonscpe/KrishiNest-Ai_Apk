@@ -28,6 +28,7 @@ object BackendConfig {
     private var lastWorkingBaseUrl: String? = null
 
     fun setCustomUrl(url: String) {
+        if (!BuildConfig.DEBUG) return
         customBaseUrl = url.trim().trimEnd('/')
         lastWorkingBaseUrl = null
     }
@@ -45,6 +46,10 @@ object BackendConfig {
     }
 
     fun candidateBaseUrls(): List<String> {
+        if (!BuildConfig.DEBUG) {
+            // Release builds strictly communicate over the fixed HTTPS endpoint and reject plain HTTP (Section 1.2)
+            return listOfNotNull(primaryBaseUrl.takeIf { it.startsWith("https://", ignoreCase = true) })
+        }
         val list = mutableListOf<String>()
         if (customBaseUrl.isNotBlank()) list.add(customBaseUrl)
         lastWorkingBaseUrl?.let { list.add(it) }
