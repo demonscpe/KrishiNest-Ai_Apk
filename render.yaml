@@ -36,16 +36,18 @@ services:
       # Render mounts Secret Files at /etc/secrets/<filename>
       - key: GOOGLE_APPLICATION_CREDENTIALS
         value: /etc/secrets/firebase-sa.json
-      # Fill these secrets in Render Dashboard (never commit real keys!)
-      - key: CORS_ORIGINS
-        sync: false
+      # Non-secret defaults (safe in Git)
       - key: FIREBASE_PROJECT_ID
-        sync: false
+        value: krishinest-ai
+      - key: CORS_ORIGINS
+        value: ""
+      # Real secrets — paste via Render Dashboard ("Add from .env" or field by field); NEVER commit real keys!
       - key: FIREBASE_WEB_API_KEY
         sync: false
       - key: SUPABASE_URL
         sync: false
-      - key: SUPABASE_SERVICE_ROLE_KEY
+      # config.py accepts SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY
+      - key: SUPABASE_SECRET_KEY
         sync: false
       - key: OPENROUTER_API_KEY
         sync: false
