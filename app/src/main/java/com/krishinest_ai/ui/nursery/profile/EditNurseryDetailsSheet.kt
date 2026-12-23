@@ -72,6 +72,7 @@ fun EditNurseryDetailsDialog(
     saving: Boolean,
     isOnline: Boolean,
     lowDataMode: Boolean = false,
+    serverError: String? = null,
     onSearchPlaces: suspend (String) -> ApiResult<List<NurseryBackendService.PlaceSearchResult>> = {
         ApiResult.Success(emptyList())
     },
@@ -114,6 +115,10 @@ fun EditNurseryDetailsDialog(
     val hasChanges = nurseryName != initial.nurseryName ||
         ownerName != initial.ownerName ||
         regNo != initial.registrationNumber ||
+        years != (if (initial.yearsInOperation > 0) initial.yearsInOperation.toString() else "") ||
+        capacity != (if (initial.productionCapacity > 0) initial.productionCapacity.toString() else "") ||
+        capacityPeriod != initial.capacityPeriod.ifBlank { "season" } ||
+        deliveryRadius != initial.deliveryRadiusKm?.toInt()?.toString().orEmpty() ||
         address != initial.addressLine ||
         village != initial.villageTown ||
         mandal != initial.mandalTaluk ||
@@ -332,6 +337,15 @@ fun EditNurseryDetailsDialog(
             // Sticky bottom Save button
             Surface(color = colors.surface, shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    val activeError = validationError ?: serverError
+                    if (!activeError.isNullOrBlank()) {
+                        Text(
+                            text = activeError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.error,
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                    }
                     if (!isOnline) {
                         Text(
                             text = "You are offline — reconnect to save changes.",
@@ -346,8 +360,27 @@ fun EditNurseryDetailsDialog(
                                 validationError = "Enter nursery name and owner name (at least 2 chars)."
                                 return@Button
                             }
-                            if (pinCode.trim().length != 6) {
-                                validationError = "PIN code must be 6 digits."
+                            if (village.trim().length < 2) {
+                                validationError = "Enter village / town name (at least 2 chars)."
+                                return@Button
+                            }
+                            if (district.trim().length < 2) {
+                                validationError = "Enter district name (at least 2 chars)."
+                                return@Button
+                            }
+                            val cleanPin = pinCode.trim()
+                            if (cleanPin.length != 6 || !cleanPin.all(Char::isDigit)) {
+                                validationError = "PIN code must be exactly 6 digits."
+                                return@Button
+                            }
+                            val cleanPhone = phone.trim()
+                            if (cleanPhone.length < 5) {
+                                validationError = "Enter a valid phone number (at least 5 characters)."
+                                return@Button
+                            }
+                            val cleanWa = whatsapp.trim()
+                            if (cleanWa.isNotEmpty() && cleanWa.length < 5) {
+                                validationError = "WhatsApp number must be at least 5 characters, or leave blank."
                                 return@Button
                             }
                             val lat = latText.trim().toDoubleOrNull()
@@ -356,30 +389,40 @@ fun EditNurseryDetailsDialog(
                                 validationError = "Enter both latitude and longitude, or leave both blank."
                                 return@Button
                             }
+                            if (lat != null && (lat !in -90.0..90.0 || lng!! !in -180.0..180.0)) {
+                                validationError = "Latitude must be -90..90 and longitude -180..180."
+                                return@Button
+                            }
+                            val radiusVal = if (deliveryAvailable) deliveryRadius.trim().toDoubleOrNull() else null
+                            if (deliveryAvailable && deliveryRadius.isNotBlank() && (radiusVal == null || radiusVal <= 0.0)) {
+                                validationError = "Delivery radius must be greater than 0 km."
+                                return@Button
+                            }
+                            validationError = null
                             onSave(
                                 initial.copy(
                                     nurseryName = nurseryName.trim(),
                                     ownerName = ownerName.trim(),
                                     registrationNumber = regNo.trim().ifBlank { "REG-PENDING" },
-                                    yearsInOperation = years.toIntOrNull() ?: 0,
+                                    yearsInOperation = years.toIntOrNull()?.coerceIn(0, 200) ?: 0,
                                     nurseryType = nurseryType,
                                     categories = categories.toList(),
                                     specialties = specialties.trim().ifBlank { "Seedlings" },
-                                    productionCapacity = capacity.toIntOrNull() ?: 0,
+                                    productionCapacity = capacity.toIntOrNull()?.coerceAtLeast(0) ?: 0,
                                     capacityPeriod = capacityPeriod,
                                     addressLine = address.trim().ifBlank { village.trim() },
                                     villageTown = village.trim(),
                                     mandalTaluk = mandal.trim().ifBlank { district.trim() },
                                     district = district.trim(),
                                     state = stateName.trim().ifBlank { "Telangana" },
-                                    pinCode = pinCode.trim(),
+                                    pinCode = cleanPin,
                                     latitude = lat,
                                     longitude = lng,
-                                    phoneNumber = phone.trim(),
-                                    whatsappNumber = whatsapp.trim(),
+                                    phoneNumber = cleanPhone,
+                                    whatsappNumber = cleanWa,
                                     operatingHours = hours.trim(),
                                     deliveryAvailable = deliveryAvailable,
-                                    deliveryRadiusKm = if (deliveryAvailable) deliveryRadius.toDoubleOrNull() else null,
+                                    deliveryRadiusKm = radiusVal,
                                     facilities = facilities.trim(),
                                 ),
                             )

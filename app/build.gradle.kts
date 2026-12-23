@@ -38,10 +38,10 @@ android {
         val apiBaseUrl = (project.findProperty("apiBaseUrl") as String?)
             ?.takeIf { it.isNotBlank() }
             ?: androidEnv.getProperty("API_BASE_URL")?.takeIf { it.isNotBlank() }
-            ?: "http://10.0.2.2:8001"
+            ?: "https://krishinest-ai-api.onrender.com"
         val apiBaseUrlDevice = androidEnv.getProperty("API_BASE_URL_DEVICE")
             ?.takeIf { it.isNotBlank() }
-            ?: apiBaseUrl
+            ?: "https://krishinest-ai-api.onrender.com"
         val firebaseProjectId = androidEnv.getProperty("FIREBASE_PROJECT_ID")
             ?.takeIf { it.isNotBlank() }
             ?: "krishinest-ai"

@@ -262,7 +262,12 @@ fun NurseryShell(
                         }
                         ?: ByteArray(0)
                     val (finalBytes, finalMime) = compressImageToMax1600Jpeg(rawBytes, mime)
-                    Triple(fileName, finalMime, finalBytes)
+                    val finalName = if (finalMime == "image/jpeg" && mime.startsWith("image/")) {
+                        "${fileName.substringBeforeLast('.')}.jpg"
+                    } else {
+                        fileName
+                    }
+                    Triple(finalName, finalMime, finalBytes)
                 }.getOrNull()
             }
             if (loaded == null || loaded.third.isEmpty()) {
@@ -1187,17 +1192,28 @@ fun NurseryShell(
             latitude = state.latitude,
             longitude = state.longitude,
         )
+        var editProfileServerError by remember { mutableStateOf<String?>(null) }
         EditNurseryDetailsDialog(
             initial = seed,
             saving = profileSaving,
             isOnline = state.isOnline,
             lowDataMode = profileSettings.lowDataMode,
+            serverError = editProfileServerError,
             onSearchPlaces = nurseryVm::searchPlaces,
-            onDismiss = { showEditProfileDialog = false },
+            onDismiss = {
+                editProfileServerError = null
+                showEditProfileDialog = false
+            },
             onSave = { updated ->
-                nurseryVm.saveFullProfile(updated) {
-                    showEditProfileDialog = false
-                }
+                editProfileServerError = null
+                nurseryVm.saveFullProfile(
+                    updated = updated,
+                    onError = { err -> editProfileServerError = err },
+                    onSuccess = {
+                        editProfileServerError = null
+                        showEditProfileDialog = false
+                    },
+                )
             },
         )
     }

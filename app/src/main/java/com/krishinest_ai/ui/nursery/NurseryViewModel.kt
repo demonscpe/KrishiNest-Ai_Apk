@@ -147,10 +147,16 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
 
     fun saveFullProfile(
         updated: FullNurseryProfile,
+        onError: (String) -> Unit = {},
         onSuccess: () -> Unit,
     ) {
         viewModelScope.launch {
-            val token = resolveToken() ?: return@launch
+            val token = resolveToken() ?: run {
+                val msg = "Session expired — please sign in again."
+                _state.value = _state.value.copy(errorMessage = msg)
+                onError(msg)
+                return@launch
+            }
             _profileSaving.value = true
             when (val res = backendService.updateFullNurseryProfile(token, updated)) {
                 is ApiResult.Success -> {
@@ -170,6 +176,7 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                 is ApiResult.Error -> {
                     _profileSaving.value = false
                     _state.value = _state.value.copy(errorMessage = res.message)
+                    onError(res.message)
                 }
             }
         }
@@ -1480,14 +1487,15 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
             _profileSaving.value = true
-            val ext = fileName.substringAfterLast('.', "").lowercase()
-                .takeIf { it in setOf("pdf", "jpg", "jpeg", "png", "webp") }
-                ?: when {
-                    contentType.contains("png", ignoreCase = true) -> "png"
-                    contentType.contains("webp", ignoreCase = true) -> "webp"
-                    contentType.contains("jpeg", ignoreCase = true) || contentType.contains("jpg", ignoreCase = true) -> "jpg"
-                    else -> "pdf"
-                }
+            val ext = when {
+                contentType.equals("image/jpeg", ignoreCase = true) || contentType.equals("image/jpg", ignoreCase = true) -> "jpg"
+                contentType.equals("image/png", ignoreCase = true) -> "png"
+                contentType.equals("image/webp", ignoreCase = true) -> "webp"
+                contentType.equals("application/pdf", ignoreCase = true) -> "pdf"
+                else -> fileName.substringAfterLast('.', "").lowercase()
+                    .takeIf { it in setOf("pdf", "jpg", "jpeg", "png", "webp") }
+                    ?: "pdf"
+            }
             val cleanBase = docName.trim().ifBlank { fileName.substringBeforeLast('.') }
                 .replace(Regex("[^A-Za-z0-9._ -]"), "_")
                 .replace(" ", "_")

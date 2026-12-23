@@ -10,12 +10,13 @@ import com.krishinest_ai.BuildConfig
  */
 object BackendConfig {
     const val API_PREFIX = "/api/v1"
+    const val PRODUCTION_BASE_URL = "https://krishinest-ai-api.onrender.com"
 
     val primaryBaseUrl: String
-        get() = BuildConfig.API_BASE_URL.trimEnd('/')
+        get() = BuildConfig.API_BASE_URL.trimEnd('/').ifBlank { PRODUCTION_BASE_URL }
 
     val deviceFallbackUrl: String
-        get() = BuildConfig.API_BASE_URL_DEVICE.trimEnd('/')
+        get() = BuildConfig.API_BASE_URL_DEVICE.trimEnd('/').ifBlank { PRODUCTION_BASE_URL }
 
     val firebaseProjectId: String
         get() = BuildConfig.FIREBASE_PROJECT_ID
@@ -48,22 +49,24 @@ object BackendConfig {
     fun candidateBaseUrls(): List<String> {
         if (!BuildConfig.DEBUG) {
             // Release builds strictly communicate over the fixed HTTPS endpoint and reject plain HTTP (Section 1.2)
-            return listOfNotNull(primaryBaseUrl.takeIf { it.startsWith("https://", ignoreCase = true) })
+            val prod = primaryBaseUrl.takeIf { it.startsWith("https://", ignoreCase = true) } ?: PRODUCTION_BASE_URL
+            return listOf(prod)
         }
         val list = mutableListOf<String>()
         if (customBaseUrl.isNotBlank()) list.add(customBaseUrl)
         lastWorkingBaseUrl?.let { list.add(it) }
 
+        // Default to deployed Render HTTPS backend first so phones work anywhere with PC off
+        list.add(primaryBaseUrl)
+        list.add(deviceFallbackUrl)
+        list.add(PRODUCTION_BASE_URL)
+
+        // Debug-only local fallbacks when testing offline against local PC
         if (isEmulator()) {
-            list.add(primaryBaseUrl)
             list.add("http://10.0.2.2:8001")
-            list.add(deviceFallbackUrl)
             list.add("http://127.0.0.1:8001")
         } else {
-            // Physical phone: try LAN Wi-Fi & USB loopback automatically
             list.add("http://127.0.0.1:8001")
-            list.add(deviceFallbackUrl)
-            list.add(primaryBaseUrl)
         }
         return list.filter { it.isNotBlank() }.distinct()
     }

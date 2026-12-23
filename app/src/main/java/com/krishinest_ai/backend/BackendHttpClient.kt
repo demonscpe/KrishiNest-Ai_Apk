@@ -44,8 +44,8 @@ class BackendHttpClient {
         path: String,
         token: String? = null,
         body: JSONObject? = null,
-        connectTimeoutMs: Int = 2_500,
-        readTimeoutMs: Int = 12_000,
+        connectTimeoutMs: Int = 8_000,
+        readTimeoutMs: Int = 30_000,
         idempotencyKey: String? = null,
         parse: (String) -> T,
     ): ApiResult<T> = withContext(Dispatchers.IO) {
@@ -161,8 +161,8 @@ class BackendHttpClient {
         for (baseUrl in BackendConfig.candidateBaseUrls()) {
             try {
                 val callClient = sharedClient.newBuilder()
-                    .connectTimeout(3_500L, TimeUnit.MILLISECONDS)
-                    .readTimeout(20_000L, TimeUnit.MILLISECONDS)
+                    .connectTimeout(8_000L, TimeUnit.MILLISECONDS)
+                    .readTimeout(35_000L, TimeUnit.MILLISECONDS)
                     .build()
 
                 var attempt = executeOnce(

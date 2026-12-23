@@ -1,7 +1,17 @@
 package com.krishinest_ai.ui.nursery.profile
 
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.URL
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -182,9 +192,10 @@ fun NurseryProfileScreen(
     }
 
     var showLogoutDialog by remember { mutableStateOf(false) }
-    var showQrDialog by remember { mutableStateOf(false) }
     var showNotifExpanded by remember { mutableStateOf(false) }
+    var pendingRemoveDocId by remember { mutableStateOf<String?>(null) }
     var showServerUrlDialog by remember { mutableStateOf(false) }
+    val thumbCache = remember { object : LruCache<String, ImageBitmap>(12) {} }
     var showChangeEmailDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
     var infoDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -284,19 +295,44 @@ fun NurseryProfileScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            // Avatar + camera button
+                            // Avatar + camera button (renders first uploaded nursery photo if available)
                             Box(modifier = Modifier.size(72.dp)) {
+                                val firstPhotoId = fullProfile?.photoFileIds?.firstOrNull()
+                                var avatarBmp by remember(firstPhotoId) { mutableStateOf(firstPhotoId?.let { thumbCache.get(it) }) }
+                                LaunchedEffect(firstPhotoId, isOnline) {
+                                    if (firstPhotoId != null && avatarBmp == null && isOnline) {
+                                        val loaded = withContext(Dispatchers.IO) {
+                                            val url = (onResolveFileUrl(firstPhotoId) as? ApiResult.Success)?.data?.signedUrl ?: return@withContext null
+                                            runCatching {
+                                                URL(url).openStream().use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+                                            }.getOrNull()
+                                        }
+                                        if (loaded != null) {
+                                            thumbCache.put(firstPhotoId, loaded)
+                                            avatarBmp = loaded
+                                        }
+                                    }
+                                }
                                 Surface(
                                     color = colors.primary,
                                     shape = CircleShape,
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.LocalFlorist,
-                                        contentDescription = null,
-                                        tint = colors.onPrimary,
-                                        modifier = Modifier.padding(18.dp),
-                                    )
+                                    if (avatarBmp != null) {
+                                        Image(
+                                            bitmap = avatarBmp!!,
+                                            contentDescription = "Nursery photo",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Filled.LocalFlorist,
+                                            contentDescription = null,
+                                            tint = colors.onPrimary,
+                                            modifier = Modifier.padding(18.dp),
+                                        )
+                                    }
                                 }
                                 Surface(
                                     onClick = {
@@ -382,7 +418,7 @@ fun NurseryProfileScreen(
                         onPickAndUploadDocument(pendingDocName.trim().ifBlank { "Nursery Registration" })
                     },
                     onViewDoc = ::openSupabaseFile,
-                    onRemoveDoc = onRemoveDocument,
+                    onRemoveDoc = { docId -> pendingRemoveDocId = docId },
                 )
             }
 
@@ -485,6 +521,21 @@ fun NurseryProfileScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             photoIds.forEachIndexed { idx, pid ->
+                                var thumbBmp by remember(pid) { mutableStateOf(thumbCache.get(pid)) }
+                                LaunchedEffect(pid, isOnline) {
+                                    if (thumbBmp == null && isOnline) {
+                                        val loaded = withContext(Dispatchers.IO) {
+                                            val url = (onResolveFileUrl(pid) as? ApiResult.Success)?.data?.signedUrl ?: return@withContext null
+                                            runCatching {
+                                                URL(url).openStream().use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+                                            }.getOrNull()
+                                        }
+                                        if (loaded != null) {
+                                            thumbCache.put(pid, loaded)
+                                            thumbBmp = loaded
+                                        }
+                                    }
+                                }
                                 Box(modifier = Modifier.size(76.dp)) {
                                     Surface(
                                         onClick = { if (isOnline) openSupabaseFile(pid) },
@@ -492,14 +543,23 @@ fun NurseryProfileScreen(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxSize(),
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Filled.LocalFlorist, contentDescription = null, tint = colors.primary)
-                                            Text(
-                                                text = "View #${idx + 1}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.onPrimaryContainer,
-                                                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
+                                        if (thumbBmp != null) {
+                                            Image(
+                                                bitmap = thumbBmp!!,
+                                                contentDescription = "Nursery photo ${idx + 1}",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
                                             )
+                                        } else {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Filled.LocalFlorist, contentDescription = null, tint = colors.primary)
+                                                Text(
+                                                    text = "View #${idx + 1}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onPrimaryContainer,
+                                                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
+                                                )
+                                            }
                                         }
                                     }
                                     Surface(
@@ -774,26 +834,22 @@ fun NurseryProfileScreen(
         )
     }
 
-    if (showQrDialog) {
+    pendingRemoveDocId?.let { docId ->
         AlertDialog(
-            onDismissRequest = { showQrDialog = false },
-            title = { Text(nurseryName) },
-            text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    Surface(
-                        color = colors.primaryContainer,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.size(160.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.QrCode2, contentDescription = "Nursery QR", tint = colors.primary, modifier = Modifier.size(120.dp))
-                        }
-                    }
-                    Text("Public farmer profile QR preview", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                }
+            onDismissRequest = { pendingRemoveDocId = null },
+            title = { Text("Remove document?") },
+            text = { Text("This will remove \"${documentNames[docId] ?: "this document"}\" from your nursery verification list and Supabase storage.") },
+            dismissButton = {
+                TextButton(onClick = { pendingRemoveDocId = null }) { Text("Keep") }
             },
             confirmButton = {
-                TextButton(onClick = { showQrDialog = false }) { Text("Close") }
+                TextButton(
+                    onClick = {
+                        pendingRemoveDocId = null
+                        onRemoveDocument(docId)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                ) { Text("Remove", fontWeight = FontWeight.Bold) }
             },
         )
     }
@@ -1001,6 +1057,15 @@ private fun VerificationStatusCard(
                         Text(reason, style = MaterialTheme.typography.bodySmall, color = colors.onSurface)
                     }
                 }
+            }
+
+            if (!isApproved && documentIds.size >= 5) {
+                HorizontalDivider(color = colors.outlineVariant)
+                Text(
+                    text = "Maximum 5 documents uploaded. Toggle one off below to replace it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
             }
 
             if (!isApproved && documentIds.size < 5) {
