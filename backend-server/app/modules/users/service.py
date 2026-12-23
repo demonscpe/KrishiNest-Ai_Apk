@@ -8,6 +8,8 @@ from app.modules.users.repository import UserRepository
 from app.modules.users.schemas import UserProfileInput, UserProfilePatch
 from app.modules.files.repository import FileRepository
 
+AUTO_VERIFY_DOC_COUNT = 5
+
 
 class UserService:
     def __init__(self, repository: UserRepository | None = None) -> None:
@@ -33,17 +35,27 @@ class UserService:
             self._validate_nursery_documents(principal.uid, payload.nursery_details.document_file_ids)
         now = datetime.now(timezone.utc).isoformat()
         role = principal.role if principal.role in VALID_ROLE_IDS else "farmer"
-        has_docs = bool(payload.nursery_details and payload.nursery_details.document_file_ids)
+        doc_count = (
+            len(set(payload.nursery_details.document_file_ids))
+            if payload.nursery_details
+            else 0
+        )
+        has_docs = doc_count > 0
+        auto_verified = role == "nursery" and doc_count >= AUTO_VERIFY_DOC_COUNT
         profile = {
             "uid": principal.uid,
             "email": principal.email,
             "email_verified": bool(principal.claims.get("email_verified", False)),
             "role": role,
             "status": "active",
-            "verified": False,
-            "verification_status": "pending" if (role == "nursery" and has_docs) else "unverified",
+            "verified": auto_verified,
+            "verification_status": (
+                "approved"
+                if auto_verified
+                else ("pending" if (role == "nursery" and has_docs) else "unverified")
+            ),
             "verification_reason": None,
-            "verified_at": None,
+            "verified_at": now if auto_verified else None,
             **payload.model_dump(),
             "created_at": now,
             "updated_at": now,
@@ -68,9 +80,16 @@ class UserService:
         if existing is None:
             raise AppError(404, "profile_not_found", "Create your profile before editing it.")
         updates = payload.model_dump(exclude_unset=True)
-        if payload.nursery_details and payload.nursery_details.document_file_ids and not existing.get("verified"):
-            updates["verification_status"] = "pending"
-            updates["verification_reason"] = None
+        if payload.nursery_details and payload.nursery_details.document_file_ids:
+            doc_count = len(set(payload.nursery_details.document_file_ids))
+            if principal.role == "nursery" and doc_count >= AUTO_VERIFY_DOC_COUNT:
+                updates["verified"] = True
+                updates["verification_status"] = "approved"
+                updates["verification_reason"] = None
+                updates["verified_at"] = existing.get("verified_at") or datetime.now(timezone.utc).isoformat()
+            elif not existing.get("verified"):
+                updates["verification_status"] = "pending"
+                updates["verification_reason"] = None
         updated = self.repository.update_profile(
             principal.uid,
             updates,

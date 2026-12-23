@@ -207,8 +207,8 @@ fun NurseryHomeScreen(
                 // [7] TODAY'S ORDERS (title + "See all")
                 item {
                     HomeSectionHeader(
-                        title = "Today's orders",
-                        actionLabel = "See all",
+                        title = stringResource(R.string.todays_orders),
+                        actionLabel = stringResource(R.string.see_all),
                         onAction = { onOpenOrders(0) },
                     )
                 }
@@ -222,7 +222,7 @@ fun NurseryHomeScreen(
                 }
                 if (state.todaysOrders.isEmpty()) {
                     item {
-                        HomeEmptyCard(message = "No pending orders")
+                        HomeEmptyCard(message = stringResource(R.string.no_pending_orders))
                     }
                 } else {
                     items(state.todaysOrders.take(5), key = { it.id }) { order ->
@@ -240,8 +240,8 @@ fun NurseryHomeScreen(
                 // [8] GROWING SPACES (title + "See all")
                 item {
                     HomeSectionHeader(
-                        title = "Growing spaces",
-                        actionLabel = "See all",
+                        title = stringResource(R.string.growing_spaces),
+                        actionLabel = stringResource(R.string.see_all),
                         onAction = onOpenBatches,
                     )
                 }
@@ -256,8 +256,8 @@ fun NurseryHomeScreen(
                 if (state.sheds.isEmpty()) {
                     item {
                         HomeEmptyCard(
-                            message = "Add your first growing space",
-                            ctaLabel = "+ Add growing space",
+                            message = stringResource(R.string.add_first_space),
+                            ctaLabel = stringResource(R.string.add_growing_space),
                             onCta = onOpenAddSpace,
                         )
                     }
@@ -273,7 +273,7 @@ fun NurseryHomeScreen(
                 // [9] READY SOON (batches ready in next 7 days)
                 if (state.readySoon.isNotEmpty()) {
                     item {
-                        HomeSectionHeader(title = "Ready soon")
+                        HomeSectionHeader(title = stringResource(R.string.ready_soon))
                     }
                     items(state.readySoon, key = { it.batchId }) { item ->
                         ReadySoonRow(item = item, onClick = onOpenBatches)
@@ -283,7 +283,7 @@ fun NurseryHomeScreen(
                 // [10] MESSAGES (only if unread messages exist)
                 if (state.messages.isNotEmpty()) {
                     item {
-                        HomeSectionHeader(title = "Messages")
+                        HomeSectionHeader(title = stringResource(R.string.messages_title))
                     }
                     items(state.messages, key = { it.id }) { msg ->
                         MessageRow(msg = msg, onClick = { onOpenOrders(0) })

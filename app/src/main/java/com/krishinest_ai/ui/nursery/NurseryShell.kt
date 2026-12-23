@@ -600,8 +600,8 @@ fun NurseryShell(
                                 if (tab == NurseryTab.MARKET && currentTab != NurseryTab.MARKET) marketNavCounter++
                                 currentTab = tab
                             },
-                            icon = { Icon(if (currentTab == tab) tab.selectedIcon else tab.unselectedIcon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
+                            icon = { Icon(if (currentTab == tab) tab.selectedIcon else tab.unselectedIcon, contentDescription = stringResource(tab.labelRes)) },
+                            label = { Text(stringResource(tab.labelRes)) },
                         )
                     }
                 }

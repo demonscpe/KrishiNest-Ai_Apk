@@ -61,6 +61,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.krishinest_ai.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.krishinest_ai.backend.FarmerBackendService.PassportTrustResult
@@ -109,7 +111,7 @@ fun FarmerProfileTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Farmer Profile", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
+                Text(stringResource(R.string.farmer_profile_title), style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
                 ThemeToggleButton(isDark = isDark, onToggle = onToggleTheme)
             }
         }
@@ -134,7 +136,7 @@ fun FarmerProfileTab(
                             Text(state.farmerName, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                             if (state.email.isNotBlank()) Text(state.email, style = MaterialTheme.typography.bodySmall)
                             if (state.phone.isNotBlank()) Text(state.phone, style = MaterialTheme.typography.bodySmall)
-                            Text("Verified Farmer Account", style = MaterialTheme.typography.labelSmall, color = EmeraldPrimary)
+                            Text(stringResource(R.string.verified_farmer_account), style = MaterialTheme.typography.labelSmall, color = EmeraldPrimary)
                         }
                     }
                 }

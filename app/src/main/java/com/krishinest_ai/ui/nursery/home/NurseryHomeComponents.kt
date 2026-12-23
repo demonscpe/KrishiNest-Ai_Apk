@@ -61,6 +61,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.res.stringResource
+import com.krishinest_ai.R
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -231,9 +233,9 @@ internal fun GreetingBlock(ownerName: String) {
     val colors = MaterialTheme.colorScheme
     val hour = LocalTime.now().hour
     val salutation = when {
-        hour < 12 -> "Good morning"
-        hour < 17 -> "Good afternoon"
-        else -> "Good evening"
+        hour < 12 -> stringResource(R.string.greeting_morning)
+        hour < 17 -> stringResource(R.string.greeting_afternoon)
+        else -> stringResource(R.string.greeting_evening)
     }
     val displayName = ownerName.trim().substringBefore(' ').ifBlank { "there" }
     val dateLabel = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMM yyyy", IndianLocale))
@@ -261,9 +263,9 @@ internal fun VerificationBanner(
     val colors = MaterialTheme.colorScheme
     val isPending = status == "pending"
     val message = if (isPending) {
-        "Verification pending"
+        stringResource(R.string.verify_pending_title)
     } else {
-        "Upload documents to get the Verified badge"
+        stringResource(R.string.verify_upload_prompt)
     }
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -298,7 +300,7 @@ internal fun VerificationBanner(
                 border = BorderStroke(1.dp, colors.primary),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                Text("Open profile", color = colors.primary, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.open_profile), color = colors.primary, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -369,7 +371,7 @@ internal fun HomeKpiGrid(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             KpiCard(
-                label = "Plants in stock",
+                label = stringResource(R.string.kpi_plants_in_stock),
                 value = nf.format(plantsInStock),
                 icon = Icons.Filled.Eco,
                 iconTint = EmeraldPrimary,
@@ -377,7 +379,7 @@ internal fun HomeKpiGrid(
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
-                label = "New orders",
+                label = stringResource(R.string.kpi_new_orders),
                 value = nf.format(newOrders),
                 icon = Icons.AutoMirrored.Filled.ReceiptLong,
                 iconTint = if (newOrders > 0) Sun else EmeraldPrimary,
@@ -387,7 +389,7 @@ internal fun HomeKpiGrid(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             KpiCard(
-                label = "Active batches",
+                label = stringResource(R.string.kpi_active_batches),
                 value = nf.format(activeBatches),
                 icon = Icons.Filled.Grass,
                 iconTint = EmeraldPrimary,
@@ -395,7 +397,7 @@ internal fun HomeKpiGrid(
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
-                label = "Low stock seeds",
+                label = stringResource(R.string.kpi_low_stock_seeds),
                 value = nf.format(lowStockSeeds),
                 icon = Icons.Filled.Inventory2,
                 iconTint = if (lowStockSeeds > 0) MaterialTheme.colorScheme.error else AccentGreen,
@@ -467,7 +469,7 @@ internal fun HomeQuickActions(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            text = "Quick actions",
+            text = stringResource(R.string.quick_actions),
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onBackground,
         )
@@ -477,11 +479,11 @@ internal fun HomeQuickActions(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            RoundQuickAction("+ Batch", Icons.Filled.Add, onAddBatch)
-            RoundQuickAction("+ Seed", Icons.Filled.Inventory2, onAddSeed)
-            RoundQuickAction("Scan QR", Icons.Filled.QrCodeScanner, onScanQr)
-            RoundQuickAction("AI Quality", Icons.Filled.AutoAwesome, onAiQuality)
-            RoundQuickAction("Assistant", Icons.Filled.Mic, onAssistant)
+            RoundQuickAction(stringResource(R.string.qa_add_batch), Icons.Filled.Add, onAddBatch)
+            RoundQuickAction(stringResource(R.string.qa_add_seed), Icons.Filled.Inventory2, onAddSeed)
+            RoundQuickAction(stringResource(R.string.qa_scan_qr), Icons.Filled.QrCodeScanner, onScanQr)
+            RoundQuickAction(stringResource(R.string.qa_ai_quality), Icons.Filled.AutoAwesome, onAiQuality)
+            RoundQuickAction(stringResource(R.string.qa_assistant), Icons.Filled.Mic, onAssistant)
         }
     }
 }
@@ -543,7 +545,7 @@ internal fun NeedsAttentionCard(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "Needs attention",
+                text = stringResource(R.string.needs_attention),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = colors.onSurface,
                 modifier = Modifier.padding(bottom = 8.dp),
@@ -642,7 +644,7 @@ internal fun TodayOrderCard(
                                 modifier = Modifier.size(18.dp),
                             )
                         } else {
-                            Text("Accept", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.btn_accept), fontWeight = FontWeight.SemiBold)
                         }
                     }
                     OutlinedButton(
@@ -653,7 +655,7 @@ internal fun TodayOrderCard(
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) {
                         Text(
-                            text = "Decline",
+                            text = stringResource(R.string.btn_decline),
                             color = if (isOnline && !isUpdating) colors.error else colors.onSurfaceVariant,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -661,7 +663,7 @@ internal fun TodayOrderCard(
                 }
                 if (!isOnline) {
                     Text(
-                        text = "Connect to internet to Accept or Decline",
+                        text = stringResource(R.string.connect_to_act),
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
                     )
@@ -676,7 +678,7 @@ internal fun TodayOrderCard(
             title = { Text("Decline order ${order.requestCode}?") },
             text = { Text("Decline ${nf.format(order.quantity)} $unitLabel of $cropText from ${order.farmerName}?") },
             dismissButton = {
-                TextButton(onClick = { confirmDecline = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmDecline = false }) { Text(stringResource(R.string.cancel)) }
             },
             confirmButton = {
                 TextButton(
@@ -685,7 +687,7 @@ internal fun TodayOrderCard(
                         onDecline()
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
-                ) { Text("Decline", fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.btn_decline), fontWeight = FontWeight.Bold) }
             },
         )
     }

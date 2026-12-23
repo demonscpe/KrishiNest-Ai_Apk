@@ -99,6 +99,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.krishinest_ai.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -221,7 +223,7 @@ fun NurseryProfileScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Profile",
+                    text = stringResource(R.string.profile_title),
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                     color = colors.onBackground,
                 )
@@ -238,7 +240,7 @@ fun NurseryProfileScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Icon(Icons.Filled.CloudOff, contentDescription = null, modifier = Modifier.size(13.dp), tint = colors.onSurfaceVariant)
-                                Text("You are offline", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                Text(stringResource(R.string.you_are_offline), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                             }
                         }
                     }
@@ -253,7 +255,7 @@ fun NurseryProfileScreen(
                                 }
                             },
                         ) {
-                            Icon(Icons.Filled.Notifications, contentDescription = "Alerts", tint = colors.onBackground)
+                            Icon(Icons.Filled.Notifications, contentDescription = stringResource(R.string.alerts_title), tint = colors.onBackground)
                         }
                     }
                 }
@@ -358,13 +360,13 @@ fun NurseryProfileScreen(
                                     shape = RoundedCornerShape(8.dp),
                                 ) {
                                     Text(
-                                        text = "Nursery Owner",
+                                        text = stringResource(R.string.nursery_owner_badge),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                         color = colors.primary,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                     )
                                 }
-                                Text("Owner: $ownerName", style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer)
+                                Text(stringResource(R.string.owner_prefix, ownerName), style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer)
                                 if (accountEmail.isNotBlank()) {
                                     Text(accountEmail, style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
@@ -381,7 +383,7 @@ fun NurseryProfileScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         ) {
-                            Text("Edit profile", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.edit_profile), fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -435,9 +437,9 @@ fun NurseryProfileScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("Nursery details", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.onSurface)
+                            Text(stringResource(R.string.nursery_details_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.onSurface)
                             Text(
-                                text = "Edit",
+                                text = stringResource(R.string.edit_label),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 color = if (isOnline) colors.primary else colors.onSurfaceVariant,
                                 modifier = Modifier
@@ -446,12 +448,12 @@ fun NurseryProfileScreen(
                                     .padding(4.dp),
                             )
                         }
-                        DetailSummaryRow("Business", "${fullProfile?.nurseryType?.replaceFirstChar(Char::uppercase) ?: "Both"} · Reg: ${fullProfile?.registrationNumber?.ifBlank { "—" } ?: "—"}", onEditDetails, isOnline)
+                        DetailSummaryRow(stringResource(R.string.detail_business), "${fullProfile?.nurseryType?.replaceFirstChar(Char::uppercase) ?: "Both"} · Reg: ${fullProfile?.registrationNumber?.ifBlank { "—" } ?: "—"}", onEditDetails, isOnline)
                         HorizontalDivider(color = colors.outlineVariant)
-                        DetailSummaryRow("Location", "$locSummary · $coordsSummary", onEditDetails, isOnline)
+                        DetailSummaryRow(stringResource(R.string.detail_location), "$locSummary · $coordsSummary", onEditDetails, isOnline)
                         HorizontalDivider(color = colors.outlineVariant)
                         DetailSummaryRow(
-                            "Contact",
+                            stringResource(R.string.detail_contact),
                             listOf(phone, fullProfile?.whatsappNumber, fullProfile?.operatingHours)
                                 .filter { !it.isNullOrBlank() }
                                 .joinToString(" · ")
@@ -461,11 +463,11 @@ fun NurseryProfileScreen(
                         )
                         HorizontalDivider(color = colors.outlineVariant)
                         DetailSummaryRow(
-                            "Delivery",
+                            stringResource(R.string.detail_delivery),
                             if (fullProfile?.deliveryAvailable == true) {
                                 "Available${fullProfile.deliveryRadiusKm?.let { " · ${it.toInt()} km radius" }.orEmpty()}"
                             } else {
-                                "Pickup only"
+                                stringResource(R.string.pickup_only)
                             },
                             onEditDetails,
                             isOnline,
@@ -473,7 +475,7 @@ fun NurseryProfileScreen(
                         val facs = fullProfile?.facilities.orEmpty().split(",").map { it.trim() }.filter { it.isNotBlank() }
                         if (facs.isNotEmpty()) {
                             Spacer(Modifier.height(10.dp))
-                            Text("Facilities", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                            Text(stringResource(R.string.detail_facilities), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                             Spacer(Modifier.height(6.dp))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 facs.forEach { f ->
@@ -499,7 +501,7 @@ fun NurseryProfileScreen(
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Nursery photos ($photoCount/5)", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.onSurface)
+                            Text(stringResource(R.string.nursery_photos_count, photoCount), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.onSurface)
                             if (profileBusy) {
                                 CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                             }
@@ -592,8 +594,8 @@ fun NurseryProfileScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Public nursery page", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.onSurface)
-                        Text("Share your verified KrishiNest profile with nearby farmers.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        Text(stringResource(R.string.public_nursery_page), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.onSurface)
+                        Text(stringResource(R.string.public_nursery_desc), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = {
@@ -611,7 +613,7 @@ fun NurseryProfileScreen(
                             ) {
                                 Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("WhatsApp")
+                                Text(stringResource(R.string.btn_whatsapp))
                             }
                             OutlinedButton(
                                 onClick = { onOpenTool("QR Center") },
@@ -620,7 +622,7 @@ fun NurseryProfileScreen(
                             ) {
                                 Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Show QR")
+                                Text(stringResource(R.string.btn_show_qr))
                             }
                         }
                     }
@@ -637,7 +639,7 @@ fun NurseryProfileScreen(
                 ) {
                     Column(modifier = Modifier.padding(vertical = 8.dp)) {
                         Text(
-                            text = "Settings",
+                            text = stringResource(R.string.settings_title),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = colors.onSurface,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -649,7 +651,7 @@ fun NurseryProfileScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Icon(Icons.Filled.Language, contentDescription = null, tint = colors.primary)
-                            Text("Language", style = MaterialTheme.typography.bodyLarge, color = colors.onSurface, modifier = Modifier.weight(1f))
+                            Text(stringResource(R.string.language_label), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface, modifier = Modifier.weight(1f))
                             LanguagePickerButton(currentLanguage = currentLanguage, onSelectLanguage = onSelectLanguage)
                         }
                         HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
@@ -666,8 +668,8 @@ fun NurseryProfileScreen(
                         ) {
                             Icon(Icons.Filled.Notifications, contentDescription = null, tint = colors.primary)
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Notifications", style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
-                                Text("Orders, Messages, Low stock, Alerts", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                Text(stringResource(R.string.notifications_title), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
+                                Text(stringResource(R.string.notifications_sub), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                             }
                             Switch(
                                 checked = settings.notifMaster,
@@ -676,23 +678,23 @@ fun NurseryProfileScreen(
                         }
                         AnimatedVisibility(visible = showNotifExpanded && settings.notifMaster) {
                             Column(modifier = Modifier.padding(start = 48.dp, end = 16.dp, bottom = 8.dp)) {
-                                SubToggleRow("Orders", settings.notifOrders) { onUpdateNotif(null, it, null, null, null) }
-                                SubToggleRow("Messages", settings.notifMessages) { onUpdateNotif(null, null, it, null, null) }
-                                SubToggleRow("Low stock", settings.notifLowStock) { onUpdateNotif(null, null, null, it, null) }
-                                SubToggleRow("Alerts", settings.notifAlerts) { onUpdateNotif(null, null, null, null, it) }
+                                SubToggleRow(stringResource(R.string.notif_orders), settings.notifOrders) { onUpdateNotif(null, it, null, null, null) }
+                                SubToggleRow(stringResource(R.string.notif_messages), settings.notifMessages) { onUpdateNotif(null, null, it, null, null) }
+                                SubToggleRow(stringResource(R.string.notif_low_stock), settings.notifLowStock) { onUpdateNotif(null, null, null, it, null) }
+                                SubToggleRow(stringResource(R.string.notif_alerts), settings.notifAlerts) { onUpdateNotif(null, null, null, null, it) }
                             }
                         }
                         HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
 
                         ProfileActionRow(
                             icon = Icons.Filled.Email,
-                            title = "Change email",
+                            title = stringResource(R.string.change_email),
                             onClick = { showChangeEmailDialog = true },
                         )
                         HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
                         ProfileActionRow(
                             icon = Icons.Filled.Lock,
-                            title = "Change password",
+                            title = stringResource(R.string.change_password),
                             onClick = { showChangePasswordDialog = true },
                         )
                     }
@@ -709,24 +711,24 @@ fun NurseryProfileScreen(
                 ) {
                     Column(modifier = Modifier.padding(vertical = 8.dp)) {
                         Text(
-                            text = "Help and about",
+                            text = stringResource(R.string.help_and_about),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = colors.onSurface,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
-                        ProfileActionRow(Icons.AutoMirrored.Filled.HelpOutline, "Help and support") {
+                        ProfileActionRow(Icons.AutoMirrored.Filled.HelpOutline, stringResource(R.string.help_and_support)) {
                             infoDialog = "Help and support" to "Reach KrishiNest support at support@krishinest.ai or contact your district horticulture coordinator."
                         }
                         HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
-                        ProfileActionRow(Icons.Filled.Policy, "Terms and privacy policy") {
+                        ProfileActionRow(Icons.Filled.Policy, stringResource(R.string.terms_and_privacy)) {
                             infoDialog = "Terms & Privacy" to "Your nursery records, seed ledgers, and customer orders are securely encrypted and never shared publicly without your permission."
                         }
                         HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
-                        ProfileActionRow(Icons.Filled.Policy, "Privacy, Data Export & Delete Account") {
+                        ProfileActionRow(Icons.Filled.Policy, stringResource(R.string.privacy_export_delete)) {
                             onOpenTool("Privacy & Account")
                         }
                         HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
-                        ProfileActionRow(Icons.Filled.Info, "About KrishiNest AI") {
+                        ProfileActionRow(Icons.Filled.Info, stringResource(R.string.about_krishinest)) {
                             infoDialog = "KrishiNest AI" to "Smart nursery management, verified farmer marketplace, and seed-to-farm traceability.\nVersion v${BuildConfig.VERSION_NAME}"
                         }
                         HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
@@ -735,7 +737,7 @@ fun NurseryProfileScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("App version", style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
+                            Text(stringResource(R.string.app_version_label), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
                             Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                         }
                     }
@@ -753,7 +755,7 @@ fun NurseryProfileScreen(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Log out", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.log_out), fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -762,16 +764,16 @@ fun NurseryProfileScreen(
     if (showLogoutDialog) {
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
-            title = { Text("Log out of this device?") },
-            text = { Text("You will need to sign in again to access your nursery dashboard.") },
+            title = { Text(stringResource(R.string.logout_confirm_title)) },
+            text = { Text(stringResource(R.string.logout_confirm_body)) },
             dismissButton = {
-                TextButton(onClick = { showLogoutDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showLogoutDialog = false }) { Text(stringResource(R.string.cancel)) }
             },
             confirmButton = {
                 TextButton(
                     onClick = { showLogoutDialog = false; onSignOut() },
                     colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
-                ) { Text("Log out", fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.log_out), fontWeight = FontWeight.Bold) }
             },
         )
     }
@@ -779,10 +781,10 @@ fun NurseryProfileScreen(
     pendingRemoveDocId?.let { docId ->
         AlertDialog(
             onDismissRequest = { pendingRemoveDocId = null },
-            title = { Text("Remove document?") },
+            title = { Text(stringResource(R.string.remove_doc_title)) },
             text = { Text("This will remove \"${documentNames[docId] ?: "this document"}\" from your nursery verification list.") },
             dismissButton = {
-                TextButton(onClick = { pendingRemoveDocId = null }) { Text("Keep") }
+                TextButton(onClick = { pendingRemoveDocId = null }) { Text(stringResource(R.string.btn_keep)) }
             },
             confirmButton = {
                 TextButton(
@@ -791,7 +793,7 @@ fun NurseryProfileScreen(
                         onRemoveDocument(docId)
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
-                ) { Text("Remove", fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.btn_remove), fontWeight = FontWeight.Bold) }
             },
         )
     }
@@ -802,7 +804,7 @@ fun NurseryProfileScreen(
             title = { Text(title) },
             text = { Text(body, style = MaterialTheme.typography.bodyMedium) },
             confirmButton = {
-                TextButton(onClick = { infoDialog = null }) { Text("OK") }
+                TextButton(onClick = { infoDialog = null }) { Text(stringResource(R.string.btn_ok)) }
             },
         )
     }
@@ -814,16 +816,16 @@ fun NurseryProfileScreen(
         var err by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { if (!busy) showChangeEmailDialog = false },
-            title = { Text("Change Email") },
+            title = { Text(stringResource(R.string.change_email)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppTextField(value = newEmail, onValueChange = { newEmail = it; err = null }, label = "New email address")
-                    AppTextField(value = currentPwd, onValueChange = { currentPwd = it; err = null }, label = "Current password", isPassword = true)
+                    AppTextField(value = newEmail, onValueChange = { newEmail = it; err = null }, label = stringResource(R.string.new_email_label))
+                    AppTextField(value = currentPwd, onValueChange = { currentPwd = it; err = null }, label = stringResource(R.string.current_password_label), isPassword = true)
                     err?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error) }
                 }
             },
             dismissButton = {
-                TextButton(enabled = !busy, onClick = { showChangeEmailDialog = false }) { Text("Cancel") }
+                TextButton(enabled = !busy, onClick = { showChangeEmailDialog = false }) { Text(stringResource(R.string.cancel)) }
             },
             confirmButton = {
                 TextButton(
@@ -838,7 +840,7 @@ fun NurseryProfileScreen(
                             busy = false
                         }
                     },
-                ) { Text(if (busy) "Updating…" else "Update", fontWeight = FontWeight.Bold) }
+                ) { Text(if (busy) stringResource(R.string.btn_updating) else stringResource(R.string.btn_update), fontWeight = FontWeight.Bold) }
             },
         )
     }
@@ -850,19 +852,19 @@ fun NurseryProfileScreen(
         var err by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { if (!busy) showChangePasswordDialog = false },
-            title = { Text("Change Password") },
+            title = { Text(stringResource(R.string.change_password)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppTextField(value = currentPwd, onValueChange = { currentPwd = it; err = null }, label = "Current password", isPassword = true)
-                    AppTextField(value = newPwd, onValueChange = { newPwd = it; err = null }, label = "New password (8+ chars)", isPassword = true)
+                    AppTextField(value = currentPwd, onValueChange = { currentPwd = it; err = null }, label = stringResource(R.string.current_password_label), isPassword = true)
+                    AppTextField(value = newPwd, onValueChange = { newPwd = it; err = null }, label = stringResource(R.string.new_password_label), isPassword = true)
                     TextButton(enabled = !busy && isOnline, onClick = { showChangePasswordDialog = false; onChangePassword(accountEmail) }) {
-                        Text("Or send password reset email")
+                        Text(stringResource(R.string.or_send_reset_email))
                     }
                     err?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error) }
                 }
             },
             dismissButton = {
-                TextButton(enabled = !busy, onClick = { showChangePasswordDialog = false }) { Text("Cancel") }
+                TextButton(enabled = !busy, onClick = { showChangePasswordDialog = false }) { Text(stringResource(R.string.cancel)) }
             },
             confirmButton = {
                 TextButton(
@@ -877,7 +879,7 @@ fun NurseryProfileScreen(
                             busy = false
                         }
                     },
-                ) { Text(if (busy) "Saving…" else "Save", fontWeight = FontWeight.Bold) }
+                ) { Text(if (busy) stringResource(R.string.btn_saving) else stringResource(R.string.btn_save), fontWeight = FontWeight.Bold) }
             },
         )
     }
@@ -941,16 +943,16 @@ private fun VerificationStatusCard(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = when {
-                            isApproved -> "Verified nursery"
-                            isPending -> "Under review. We will notify you."
-                            isRejected -> "Verification needs update"
-                            else -> "Upload your registration documents"
+                            isApproved -> stringResource(R.string.verified_nursery)
+                            isPending -> stringResource(R.string.under_review_notify)
+                            isRejected -> stringResource(R.string.verification_needs_update)
+                            else -> stringResource(R.string.upload_reg_docs)
                         },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = colors.onSurface,
                     )
                     if (isApproved && !verifiedAt.isNullOrBlank()) {
-                        Text("Approved on ${verifiedAt.take(10)}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text(stringResource(R.string.approved_on, verifiedAt.take(10)), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                     }
                     if (isRejected && !reason.isNullOrBlank()) {
                         Text(reason, style = MaterialTheme.typography.bodySmall, color = colors.onSurface)
@@ -961,7 +963,7 @@ private fun VerificationStatusCard(
             if (!isApproved && documentIds.size >= 5) {
                 HorizontalDivider(color = colors.outlineVariant)
                 Text(
-                    text = "Maximum 5 documents uploaded. Toggle one off below to replace it.",
+                    text = stringResource(R.string.max_docs_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -970,7 +972,7 @@ private fun VerificationStatusCard(
             if (!isApproved && documentIds.size < 5) {
                 HorizontalDivider(color = colors.outlineVariant)
                 Text(
-                    text = "Document name (${documentIds.size}/5 uploaded)",
+                    text = stringResource(R.string.doc_count_progress, documentIds.size),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.onSurface,
                 )
@@ -989,7 +991,7 @@ private fun VerificationStatusCard(
                 AppTextField(
                     value = docName,
                     onValueChange = onDocNameChange,
-                    label = "Document name (e.g., Nursery Registration)",
+                    label = stringResource(R.string.doc_name_hint),
                 )
                 Button(
                     onClick = onUploadDocs,
@@ -1000,11 +1002,11 @@ private fun VerificationStatusCard(
                     if (busy) {
                         CircularProgressIndicator(color = colors.onPrimary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Processing…")
+                        Text(stringResource(R.string.processing_label))
                     } else {
                         Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (isRejected) "Select File & Update" else "Select File & Upload")
+                        Text(stringResource(if (isRejected) R.string.select_file_update else R.string.select_file_upload))
                     }
                 }
             }
@@ -1030,7 +1032,7 @@ private fun VerificationStatusCard(
 
             if (documentIds.isNotEmpty()) {
                 HorizontalDivider(color = colors.outlineVariant)
-                Text("Uploaded verification documents", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+                Text(stringResource(R.string.uploaded_docs_heading), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
                 documentIds.forEachIndexed { idx, docId ->
                     val label = documentNames[docId]?.takeIf { it.isNotBlank() } ?: "Document ${idx + 1} (${docId.take(8)})"
                     Surface(
@@ -1054,7 +1056,7 @@ private fun VerificationStatusCard(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "Uploaded · Active for verification",
+                                    text = stringResource(if (isApproved) R.string.uploaded_verified_sub else R.string.uploaded_active_sub),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = AccentGreen,
                                 )
@@ -1074,7 +1076,7 @@ private fun VerificationStatusCard(
                                         if (!checked) onRemoveDoc(docId)
                                     },
                                 )
-                                Text("Uploaded", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                Text(stringResource(R.string.uploaded_short), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                             }
                         }
                     }

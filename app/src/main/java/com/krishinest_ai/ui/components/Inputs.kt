@@ -344,7 +344,7 @@ fun LanguagePickerButton(
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("Search language…") },
+                        placeholder = { Text(stringResource(R.string.search_language_hint)) },
                         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
@@ -398,7 +398,7 @@ fun LanguagePickerButton(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showDialog = false }) { Text("Close") }
+                TextButton(onClick = { showDialog = false }) { Text(stringResource(R.string.btn_close)) }
             },
         )
     }

@@ -1516,8 +1516,13 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                                 _documentNames.value = _documentNames.value + (
                                     uploaded.fileId to (docName.trim().ifBlank { uploaded.displayFileName })
                                 )
+                                val successMsg = if (patchRes.data.verified && !fp.verified) {
+                                    "All 5 documents uploaded — your nursery is now Verified!"
+                                } else {
+                                    "${docName.trim().ifBlank { "Document" }} uploaded (${nextDocs.size}/5)!"
+                                }
                                 _state.value = _state.value.copy(
-                                    actionMessage = "${docName.trim().ifBlank { "Document" }} uploaded!",
+                                    actionMessage = successMsg,
                                     verified = patchRes.data.verified,
                                     verificationStatus = patchRes.data.verificationStatus,
                                 )

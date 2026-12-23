@@ -382,3 +382,66 @@ def test_prediction_handles_datetime_and_sold_out_batches_and_safe_file_id():
     assert reg.display_name == "Rajesh"
     assert LoginRequest(email="  user@example.com ", password="x").email == "user@example.com"
     assert UserProfilePatch(preferred_language="fr").preferred_language == "fr"
+
+
+def test_nursery_auto_verifies_on_five_unique_documents(monkeypatch):
+    from app.modules.users import service as user_service_mod
+    from app.modules.users.schemas import NurseryDetails
+
+    class _FakeUserRepo:
+        def __init__(self):
+            self.data = {"uid": "n1", "role": "nursery", "verified": False, "verification_status": "unverified", "verified_at": None}
+
+        def get_profile(self, uid):
+            return dict(self.data)
+
+        def update_profile(self, uid, fields):
+            self.data.update(fields)
+            return dict(self.data)
+
+    class _FakeFileRepo:
+        def get_file(self, file_id):
+            return {
+                "owner_uid": "n1",
+                "bucket": "agriculture-documents",
+                "status": "available",
+                "content_type": "application/pdf",
+            }
+
+    monkeypatch.setattr(user_service_mod, "FileRepository", _FakeFileRepo)
+    repo = _FakeUserRepo()
+    svc = user_service_mod.UserService(repository=repo)
+    principal = Principal(uid="n1", role="nursery", email="n1@example.com", claims={"email_verified": True})
+
+    base = dict(
+        nursery_name="Green Valley",
+        owner_name="Rajesh",
+        registration_number="REG-101",
+        years_in_operation=3,
+        address_line="Main Road",
+        village_town="Tenali",
+        mandal_taluk="Tenali",
+        district="Guntur",
+        state="AP",
+        pin_code="522201",
+        phone_number="9876543210",
+        nursery_type="both",
+        categories=["vegetable"],
+        specialties="Tomato",
+        production_capacity=10000,
+        capacity_period="season",
+    )
+
+    four = svc.update_profile(principal, UserProfilePatch(nursery_details=NurseryDetails(**base, document_file_ids=["d1", "d2", "d3", "d4"])))
+    assert four["verified"] is False
+    assert four["verification_status"] == "pending"
+
+    dup = svc.update_profile(principal, UserProfilePatch(nursery_details=NurseryDetails(**base, document_file_ids=["d1", "d1", "d2", "d3", "d4"])))
+    assert dup["verified"] is False
+    assert dup["verification_status"] == "pending"
+
+    five = svc.update_profile(principal, UserProfilePatch(nursery_details=NurseryDetails(**base, document_file_ids=["d1", "d2", "d3", "d4", "d5"])))
+    assert five["verified"] is True
+    assert five["verification_status"] == "approved"
+    assert five["verification_reason"] is None
+    assert five["verified_at"] is not None

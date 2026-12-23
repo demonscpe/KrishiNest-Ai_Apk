@@ -49,19 +49,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
+import com.krishinest_ai.R
 import com.krishinest_ai.ui.theme.AccentGreen
 
 enum class NurseryTab(
     val route: String,
     val label: String,
+    @StringRes val labelRes: Int,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
 ) {
-    HOME("home", "Home", Icons.Filled.Home, Icons.Outlined.Home),
-    BATCHES("batches", "Batches", Icons.Filled.Grass, Icons.Outlined.Grass),
-    MARKET("market", "Market", Icons.Filled.Storefront, Icons.Outlined.Storefront),
-    NURSERY("nursery", "Nursery", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
-    PROFILE("profile", "Profile", Icons.Filled.Person, Icons.Outlined.Person),
+    HOME("home", "Home", R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home),
+    BATCHES("batches", "Batches", R.string.nav_batches, Icons.Filled.Grass, Icons.Outlined.Grass),
+    MARKET("market", "Market", R.string.nav_market, Icons.Filled.Storefront, Icons.Outlined.Storefront),
+    NURSERY("nursery", "Nursery", R.string.nav_nursery, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
+    PROFILE("profile", "Profile", R.string.nav_profile, Icons.Filled.Person, Icons.Outlined.Person),
 }
 
 /**
@@ -132,7 +136,7 @@ fun NurseryFloatingPillNavBar(
                             Box {
                                 Icon(
                                     imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = tab.label,
+                                    contentDescription = stringResource(tab.labelRes),
                                     tint = if (selected) AccentGreen else contentTint,
                                     modifier = Modifier.size(22.dp),
                                 )
@@ -159,7 +163,7 @@ fun NurseryFloatingPillNavBar(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Spacer(Modifier.width(7.dp))
                                     Text(
-                                        text = tab.label,
+                                        text = stringResource(tab.labelRes),
                                         style = MaterialTheme.typography.labelLarge.copy(
                                             fontWeight = FontWeight.SemiBold,
                                         ),
