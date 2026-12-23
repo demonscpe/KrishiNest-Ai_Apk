@@ -146,7 +146,7 @@ fun DailyChecklistAndLogsSheet(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text("Today ($today): $doneCount / ${items.size} complete", fontWeight = FontWeight.Bold)
-                                Text("Stored locally in SQLite — works 100% offline", style = MaterialTheme.typography.bodySmall)
+                                Text("Saved on this device — works 100% offline", style = MaterialTheme.typography.bodySmall)
                             }
                             OutlinedButton(
                                 onClick = {

@@ -86,7 +86,7 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setLanguage(code: String) {
-        if (code !in setOf("en", "te", "hi", "ta", "kn")) return
+        if (code !in SUPPORTED_LANGUAGE_CODES) return
         store.preferredLanguage = code
         _uiState.value = _uiState.value.copy(language = code)
         viewModelScope.launch {
@@ -200,7 +200,7 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
                         )
                         return@launch
                     }
-                    profile?.preferredLanguage?.takeIf { it in setOf("en", "te", "hi") }?.let {
+                    profile?.preferredLanguage?.takeIf { it in SUPPORTED_LANGUAGE_CODES }?.let {
                         store.preferredLanguage = it
                     }
                     applyAuthenticatedState(

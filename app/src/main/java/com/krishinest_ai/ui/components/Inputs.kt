@@ -18,19 +18,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +44,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.krishinest_ai.ui.session.SUPPORTED_LANGUAGES
+import com.krishinest_ai.ui.session.languageOptionFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -279,19 +287,13 @@ fun LanguagePickerButton(
     onSelectLanguage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    val label = when (currentLanguage) {
-        "te" -> "తెలుగు"
-        "hi" -> "हिन्दी"
-        "ta" -> "தமிழ்"
-        "kn" -> "ಕನ್ನಡ"
-        else -> "EN"
-    }
+    var showDialog by remember { mutableStateOf(false) }
+    val current = remember(currentLanguage) { languageOptionFor(currentLanguage) }
     val colors = MaterialTheme.colorScheme
 
     Box(modifier = modifier) {
         Surface(
-            onClick = { expanded = true },
+            onClick = { showDialog = true },
             shape = RoundedCornerShape(12.dp),
             color = colors.primaryContainer,
             border = BorderStroke(1.dp, colors.outlineVariant),
@@ -309,7 +311,7 @@ fun LanguagePickerButton(
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
-                    text = label,
+                    text = current.shortLabel,
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.onPrimaryContainer,
                 )
@@ -321,28 +323,84 @@ fun LanguagePickerButton(
                 )
             }
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.lang_en)) },
-                onClick = { expanded = false; onSelectLanguage("en") },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.lang_te)) },
-                onClick = { expanded = false; onSelectLanguage("te") },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.lang_hi)) },
-                onClick = { expanded = false; onSelectLanguage("hi") },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.lang_ta)) },
-                onClick = { expanded = false; onSelectLanguage("ta") },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.lang_kn)) },
-                onClick = { expanded = false; onSelectLanguage("kn") },
-            )
+    }
+
+    if (showDialog) {
+        var query by remember { mutableStateOf("") }
+        val filtered = remember(query) {
+            val q = query.trim().lowercase()
+            if (q.isEmpty()) SUPPORTED_LANGUAGES
+            else SUPPORTED_LANGUAGES.filter {
+                it.englishLabel.lowercase().contains(q) ||
+                    it.nativeLabel.lowercase().contains(q) ||
+                    it.code.lowercase().contains(q)
+            }
         }
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = { Text(stringResource(R.string.language_label)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Search language…") },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(320.dp),
+                    ) {
+                        items(filtered, key = { it.code }) { opt ->
+                            val selected = opt.code == current.code
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable {
+                                        showDialog = false
+                                        onSelectLanguage(opt.code)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = opt.nativeLabel,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = if (selected) colors.primary else colors.onSurface,
+                                    )
+                                    if (opt.nativeLabel != opt.englishLabel) {
+                                        Text(
+                                            text = opt.englishLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDialog = false }) { Text("Close") }
+            },
+        )
     }
 }
 

@@ -700,14 +700,11 @@ fun NurseryShell(
                         email = sessionState.email,
                         currentLanguage = sessionState.language,
                         isDark = isDark,
-                        biometricEnabled = sessionState.biometricEnabled,
                         settings = profileSettings,
                         onOpenAlerts = { showAlertsSheet = true },
                         onEditDetails = { showEditProfileDialog = true },
                         onSelectLanguage = onSelectLanguage,
                         onToggleTheme = onToggleTheme,
-                        onToggleBiometric = onToggleBiometric,
-                        onToggleLowData = nurseryVm::setLowDataMode,
                         onUpdateNotif = nurseryVm::updateNotificationPrefs,
                         onChangePassword = nurseryVm::sendPasswordReset,
                         onChangeEmailDirect = nurseryVm::changeAccountEmail,
@@ -762,9 +759,7 @@ fun NurseryShell(
                         },
                         onRemovePhoto = nurseryVm::removeNurseryPhoto,
                         onResolveFileUrl = nurseryVm::getFileSignedUrl,
-                        customServerUrl = nurseryVm.getCustomServerUrl(),
-                        onSaveServerUrl = nurseryVm::setCustomServerUrl,
-                    onSignOut = onSignOut,
+                        onSignOut = onSignOut,
                 )
             }
             }
@@ -1224,7 +1219,7 @@ fun NurseryShell(
             title = { Text(toolName) },
             text = {
                 Text(
-                    text = "This native module connects to your KrishiNest FastAPI backend and AI pipeline. " +
+                    text = "This native module connects to your KrishiNest cloud service and AI pipeline. " +
                         "You can use it on the KrishiNest web app right now while the in-app screen is being finalized.",
                     style = MaterialTheme.typography.bodyMedium,
                 )

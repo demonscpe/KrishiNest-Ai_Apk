@@ -50,11 +50,9 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.DataSaverOn
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Inventory2
@@ -71,7 +69,6 @@ import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.WbSunny
-import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -106,7 +103,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.krishinest_ai.BuildConfig
-import com.krishinest_ai.backend.BackendConfig
 import com.krishinest_ai.backend.NurseryBackendService
 import com.krishinest_ai.data.ApiResult
 import com.krishinest_ai.data.NurseryHomeState
@@ -118,7 +114,6 @@ import com.krishinest_ai.ui.components.SkeletonBox
 import com.krishinest_ai.ui.components.ThemeToggleButton
 import com.krishinest_ai.ui.components.rememberSkeletonAlpha
 import com.krishinest_ai.ui.nursery.tools.WhatsAppShareHelper
-import com.krishinest_ai.ui.session.BiometricHelper
 import com.krishinest_ai.ui.theme.AccentGreen
 import com.krishinest_ai.ui.theme.Sun
 import kotlinx.coroutines.launch
@@ -137,14 +132,11 @@ fun NurseryProfileScreen(
     email: String?,
     currentLanguage: String,
     isDark: Boolean,
-    biometricEnabled: Boolean,
     settings: ProfileSettingsState,
     onOpenAlerts: () -> Unit,
     onEditDetails: () -> Unit,
     onSelectLanguage: (String) -> Unit,
     onToggleTheme: () -> Unit,
-    onToggleBiometric: (Boolean) -> Unit,
-    onToggleLowData: (Boolean) -> Unit,
     onUpdateNotif: (master: Boolean?, orders: Boolean?, messages: Boolean?, lowStock: Boolean?, alerts: Boolean?) -> Unit,
     onChangePassword: (String) -> Unit,
     onChangeEmailDirect: suspend (currentPassword: String, newEmail: String) -> ApiResult<String> = { _, _ ->
@@ -164,19 +156,16 @@ fun NurseryProfileScreen(
     onResolveFileUrl: suspend (String) -> ApiResult<NurseryBackendService.FileDownloadInfo> = {
         ApiResult.Error("File viewer unavailable.")
     },
-    customServerUrl: String = "",
-    onSaveServerUrl: (String, (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(true, "") },
     onSignOut: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val biometricAvailable = remember(context) { BiometricHelper.canAuthenticate(context) }
 
     var pendingDocName by remember { mutableStateOf("Nursery Registration") }
     var fileOpenStatus by remember { mutableStateOf<String?>(null) }
 
-    fun openSupabaseFile(fileId: String) {
+    fun openUploadedFile(fileId: String) {
         scope.launch {
             fileOpenStatus = null
             when (val res = onResolveFileUrl(fileId)) {
@@ -194,7 +183,6 @@ fun NurseryProfileScreen(
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showNotifExpanded by remember { mutableStateOf(false) }
     var pendingRemoveDocId by remember { mutableStateOf<String?>(null) }
-    var showServerUrlDialog by remember { mutableStateOf(false) }
     val thumbCache = remember { object : LruCache<String, ImageBitmap>(12) {} }
     var showChangeEmailDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
@@ -417,7 +405,7 @@ fun NurseryProfileScreen(
                         fileOpenStatus = null
                         onPickAndUploadDocument(pendingDocName.trim().ifBlank { "Nursery Registration" })
                     },
-                    onViewDoc = ::openSupabaseFile,
+                    onViewDoc = ::openUploadedFile,
                     onRemoveDoc = { docId -> pendingRemoveDocId = docId },
                 )
             }
@@ -538,7 +526,7 @@ fun NurseryProfileScreen(
                                 }
                                 Box(modifier = Modifier.size(76.dp)) {
                                     Surface(
-                                        onClick = { if (isOnline) openSupabaseFile(pid) },
+                                        onClick = { if (isOnline) openUploadedFile(pid) },
                                         color = colors.primaryContainer,
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxSize(),
@@ -696,44 +684,6 @@ fun NurseryProfileScreen(
                         }
                         HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
 
-                        // Low-data mode
-                        Row(
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(Icons.Filled.DataSaverOn, contentDescription = null, tint = colors.primary)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Low-data mode", style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
-                                Text("Pauses 60s auto-refresh & saves data", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                            }
-                            Switch(checked = settings.lowDataMode, onCheckedChange = onToggleLowData)
-                        }
-                        HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
-
-                        // App lock (biometric)
-                        Row(
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(Icons.Filled.Fingerprint, contentDescription = null, tint = colors.primary)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("App lock", style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
-                                Text(
-                                    if (biometricAvailable) "Fingerprint / PIN on reopen" else "Not configured on this device",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.onSurfaceVariant,
-                                )
-                            }
-                            Switch(
-                                checked = biometricEnabled,
-                                enabled = biometricAvailable,
-                                onCheckedChange = onToggleBiometric,
-                            )
-                        }
-                        HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
-
                         ProfileActionRow(
                             icon = Icons.Filled.Email,
                             title = "Change email",
@@ -745,14 +695,6 @@ fun NurseryProfileScreen(
                             title = "Change password",
                             onClick = { showChangePasswordDialog = true },
                         )
-                        if (BuildConfig.DEBUG) {
-                            HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
-                            ProfileActionRow(
-                                icon = Icons.Filled.Wifi,
-                                title = "Backend Server URL (Wi-Fi)",
-                                onClick = { showServerUrlDialog = true },
-                            )
-                        }
                     }
                 }
             }
@@ -838,7 +780,7 @@ fun NurseryProfileScreen(
         AlertDialog(
             onDismissRequest = { pendingRemoveDocId = null },
             title = { Text("Remove document?") },
-            text = { Text("This will remove \"${documentNames[docId] ?: "this document"}\" from your nursery verification list and Supabase storage.") },
+            text = { Text("This will remove \"${documentNames[docId] ?: "this document"}\" from your nursery verification list.") },
             dismissButton = {
                 TextButton(onClick = { pendingRemoveDocId = null }) { Text("Keep") }
             },
@@ -861,49 +803,6 @@ fun NurseryProfileScreen(
             text = { Text(body, style = MaterialTheme.typography.bodyMedium) },
             confirmButton = {
                 TextButton(onClick = { infoDialog = null }) { Text("OK") }
-            },
-        )
-    }
-
-    if (BuildConfig.DEBUG && showServerUrlDialog) {
-        var urlInput by remember {
-            mutableStateOf(customServerUrl.ifBlank { BackendConfig.deviceFallbackUrl })
-        }
-        var statusMsg by remember { mutableStateOf<String?>(null) }
-        AlertDialog(
-            onDismissRequest = { showServerUrlDialog = false },
-            title = { Text("Backend Server URL (Wi-Fi)") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Debug builds only: enter the LAN URL printed by run-backend.cmd.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                    AppTextField(
-                        value = urlInput,
-                        onValueChange = { urlInput = it; statusMsg = null },
-                        label = "Server URL",
-                    )
-                    statusMsg?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = colors.primary) }
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        onSaveServerUrl("") { _, _ -> showServerUrlDialog = false }
-                    },
-                ) { Text("Auto") }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onSaveServerUrl(urlInput) { ok, msg ->
-                            statusMsg = msg
-                            if (ok) showServerUrlDialog = false
-                        }
-                    },
-                ) { Text("Save & Test", fontWeight = FontWeight.Bold) }
             },
         )
     }
@@ -1071,7 +970,7 @@ private fun VerificationStatusCard(
             if (!isApproved && documentIds.size < 5) {
                 HorizontalDivider(color = colors.outlineVariant)
                 Text(
-                    text = "Document name (${documentIds.size}/5 uploaded to Supabase)",
+                    text = "Document name (${documentIds.size}/5 uploaded)",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.onSurface,
                 )
@@ -1101,7 +1000,7 @@ private fun VerificationStatusCard(
                     if (busy) {
                         CircularProgressIndicator(color = colors.onPrimary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Uploading to Supabase…")
+                        Text("Processing…")
                     } else {
                         Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))

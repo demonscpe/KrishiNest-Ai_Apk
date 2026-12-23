@@ -18,6 +18,7 @@ import com.krishinest_ai.data.WeatherSummary
 import com.krishinest_ai.ui.nursery.profile.FullNurseryProfile
 import com.krishinest_ai.ui.nursery.schemes.SchemeEligibilityItem
 import com.krishinest_ai.ui.nursery.schemes.SchemeEvaluationResult
+import com.krishinest_ai.ui.session.toAssistantLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.util.Base64
@@ -518,10 +519,10 @@ class NurseryBackendService(
                     null
                 } else {
                     val err = conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                    "Supabase storage rejected upload ($code)${if (err.isNotBlank()) ": ${err.take(140)}" else "."}"
+                    "Upload service rejected file ($code)${if (err.isNotBlank()) ": ${err.take(140)}" else "."}"
                 }
             } catch (e: Exception) {
-                "Unable to upload file to Supabase (${e.localizedMessage ?: "network error"})."
+                "Unable to upload file (${e.localizedMessage ?: "network error"})."
             } finally {
                 conn?.disconnect()
             }
@@ -970,7 +971,7 @@ class NurseryBackendService(
         language: String = "en",
         history: List<AssistantTurn> = emptyList(),
     ): ApiResult<AssistantReplyData> {
-        val safeLang = if (language in setOf("en", "te", "hi", "ta", "kn")) language else "en"
+        val safeLang = toAssistantLanguage(language)
         val historyArr = JSONArray().apply {
             history.takeLast(8).forEach { turn ->
                 if (turn.content.isNotBlank()) {
@@ -1012,7 +1013,7 @@ class NurseryBackendService(
         language: String = "en",
         history: List<AssistantTurn> = emptyList(),
     ): ApiResult<PreparedAssistantAction> {
-        val safeLang = if (language in setOf("en", "te", "hi", "ta", "kn")) language else "en"
+        val safeLang = toAssistantLanguage(language)
         val historyArr = JSONArray().apply {
             history.takeLast(8).forEach { turn ->
                 if (turn.content.isNotBlank()) {
@@ -1110,7 +1111,7 @@ class NurseryBackendService(
         text: String,
         language: String = "en",
     ): ApiResult<ByteArray> {
-        val safeLang = if (language in setOf("en", "te", "hi", "ta", "kn")) language else "en"
+        val safeLang = toAssistantLanguage(language)
         val body = JSONObject()
             .put("text", text.trim().take(2800))
             .put("language", safeLang)

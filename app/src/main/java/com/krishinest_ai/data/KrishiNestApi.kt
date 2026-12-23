@@ -302,9 +302,9 @@ class KrishiNestApi(
         val detail = lastError?.localizedMessage?.takeIf { it.isNotBlank() }
         ApiResult.Error(
             message = if (detail != null) {
-                "Unable to reach FastAPI backend ($detail)."
+                "Unable to reach server ($detail)."
             } else {
-                "Unable to reach server at $baseUrl. Confirm the FastAPI backend is running."
+                "Unable to reach server. Please check your internet connection."
             },
             code = "network_error",
             isNetworkError = true,

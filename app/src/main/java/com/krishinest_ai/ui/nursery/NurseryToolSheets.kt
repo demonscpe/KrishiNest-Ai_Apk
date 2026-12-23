@@ -89,6 +89,7 @@ import com.krishinest_ai.ui.components.AppTextField
 import com.krishinest_ai.ui.components.PrimaryButton
 import com.krishinest_ai.ui.theme.AccentGreen
 import com.krishinest_ai.ui.theme.Sun
+import com.krishinest_ai.ui.session.toAssistantLanguage
 import kotlinx.coroutines.launch
 
 private data class AssistantChatBubble(
@@ -123,7 +124,7 @@ fun AssistantToolSheet(
     val context = LocalContext.current
 
     var selectedLang by remember(language) {
-        mutableStateOf(if (language in setOf("en", "te", "hi", "ta", "kn")) language else "en")
+        mutableStateOf(toAssistantLanguage(language))
     }
     var manageMode by remember { mutableStateOf(false) }
     var autoSpeak by remember { mutableStateOf(false) }

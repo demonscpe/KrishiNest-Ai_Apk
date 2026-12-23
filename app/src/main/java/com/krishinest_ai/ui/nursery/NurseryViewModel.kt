@@ -1517,7 +1517,7 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                                     uploaded.fileId to (docName.trim().ifBlank { uploaded.displayFileName })
                                 )
                                 _state.value = _state.value.copy(
-                                    actionMessage = "${docName.trim().ifBlank { "Document" }} uploaded to Supabase!",
+                                    actionMessage = "${docName.trim().ifBlank { "Document" }} uploaded!",
                                     verified = patchRes.data.verified,
                                     verificationStatus = patchRes.data.verificationStatus,
                                 )
@@ -1588,7 +1588,7 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                             is ApiResult.Success -> {
                                 _fullProfile.value = patchRes.data
                                 _documentNames.value = _documentNames.value + (uploaded.fileId to uploaded.displayFileName)
-                                _state.value = _state.value.copy(actionMessage = "Nursery photo uploaded to Supabase!")
+                                _state.value = _state.value.copy(actionMessage = "Nursery photo uploaded!")
                             }
                             is ApiResult.Error -> _state.value = _state.value.copy(errorMessage = patchRes.message)
                         }

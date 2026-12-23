@@ -82,6 +82,7 @@ import com.krishinest_ai.ui.theme.AccentGreen
 import com.krishinest_ai.ui.theme.EmeraldDeep
 import com.krishinest_ai.ui.theme.EmeraldPrimary
 import com.krishinest_ai.ui.theme.Sun
+import com.krishinest_ai.ui.session.toAssistantLanguage
 import kotlinx.coroutines.launch
 import java.util.UUID
 import kotlin.math.PI
@@ -219,7 +220,7 @@ fun RagChatOnlyScreenDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    val safeLang = if (language in setOf("en", "te", "hi", "ta", "kn")) language else "en"
+    val safeLang = toAssistantLanguage(language)
 
     val messages = remember { mutableStateListOf<RagChatMessage>() }
     var input by remember { mutableStateOf("") }

@@ -175,7 +175,7 @@ class FirebaseAuthClient(
             is FirebaseAuthException -> ApiResult.Error(
                 message = when (e.errorCode) {
                     "ERROR_OPERATION_NOT_ALLOWED" ->
-                        "Email/password sign-in is disabled in Firebase Console. Enable it under Authentication → Sign-in method."
+                        "Email/password sign-in is currently unavailable. Please contact support."
                     "ERROR_INVALID_EMAIL" -> "Please enter a valid email address."
                     "ERROR_EMAIL_ALREADY_IN_USE" -> "An account already uses this email. Please sign in instead."
                     "ERROR_USER_DISABLED" -> "This account is disabled. Contact support for help."
@@ -199,7 +199,7 @@ class FirebaseAuthClient(
                 @Suppress("UNCHECKED_CAST")
                 cont.resume(task.result as T)
             } else {
-                cont.resumeWithException(task.exception ?: RuntimeException("Firebase task failed."))
+                cont.resumeWithException(task.exception ?: RuntimeException("Authentication request failed."))
             }
         }
     }
