@@ -874,6 +874,31 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
         return backendService.getBatchPredictionSummary(token, batchId)
     }
 
+    suspend fun assessBatchQuality(
+        batchId: String,
+        imageDataUri: String,
+        trayNumber: Int? = null,
+        heightCm: Double? = null,
+        leafCount: Int? = null,
+    ): ApiResult<NurseryBackendService.QualityCheckResult> {
+        val token = resolveToken()
+            ?: return ApiResult.Error("Please sign in again.", code = "auth_required")
+        return backendService.assessSeedlingQuality(
+            token = token,
+            batchId = batchId,
+            imageDataUri = imageDataUri,
+            trayNumber = trayNumber,
+            heightCm = heightCm,
+            leafCount = leafCount,
+            save = true,
+        )
+    }
+
+    suspend fun verifyPassportQr(
+        rawTokenOrUrl: String,
+    ): ApiResult<NurseryBackendService.PassportVerificationSummary> =
+        backendService.verifyPublicPassport(rawTokenOrUrl)
+
     fun createIssue(title: String, owner: String, onDone: () -> Unit) {
         viewModelScope.launch {
             val token = resolveToken() ?: return@launch
@@ -1795,15 +1820,52 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
         quantity: Double,
         unit: String,
         lowStockThreshold: Double?,
+        supplier: String = "",
+        lotNumber: String = "",
+        expiryDate: String? = null,
+        grade: String = "ungraded",
+        gradeCheckedOn: String? = null,
+        gradeNotes: String = "",
         onDone: () -> Unit,
     ) {
         viewModelScope.launch {
             val token = resolveToken() ?: return@launch
-            when (val res = api.createSeedLot(token, crop, variety, category, quantity, unit, lowStockThreshold)) {
+            when (
+                val res = api.createSeedLot(
+                    token = token,
+                    crop = crop,
+                    variety = variety,
+                    category = category,
+                    quantity = quantity,
+                    unit = unit,
+                    lowStockThreshold = lowStockThreshold,
+                    supplier = supplier,
+                    lotNumber = lotNumber,
+                    expiryDate = expiryDate,
+                    grade = grade,
+                    gradeCheckedOn = gradeCheckedOn,
+                    gradeNotes = gradeNotes,
+                )
+            ) {
                 is ApiResult.Success -> {
                     _state.value = _state.value.copy(actionMessage = "Seed lot added!")
                     refresh(silent = true)
                     onDone()
+                }
+                is ApiResult.Error -> {
+                    _state.value = _state.value.copy(errorMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun deleteSeedLot(lotId: String, revision: Int) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: return@launch
+            when (val res = api.deleteSeedLot(token, lotId, revision)) {
+                is ApiResult.Success -> {
+                    _state.value = _state.value.copy(actionMessage = "Seed lot deleted.")
+                    refresh(silent = true)
                 }
                 is ApiResult.Error -> {
                     _state.value = _state.value.copy(errorMessage = res.message)
@@ -1896,7 +1958,7 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                     AttentionItem(
                         id = "att_issues",
                         title = "${openIssues.size} open issue${if (openIssues.size > 1) "s" else ""}",
-                        targetTab = "profile",
+                        targetTab = "issues",
                         count = openIssues.size,
                     ),
                 )

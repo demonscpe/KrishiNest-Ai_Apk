@@ -120,7 +120,18 @@ fun parseSeedCsvRows(csvText: String): Result<List<ParsedSeedCsvRow>> {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SeedCatalogAndCsvSheet(
-    onImportSeedLot: (crop: String, variety: String, category: String, qty: Double, unit: String, threshold: Double?) -> Unit,
+    onImportSeedLot: (
+        crop: String,
+        variety: String,
+        category: String,
+        qty: Double,
+        unit: String,
+        threshold: Double?,
+        expiryDate: String?,
+        grade: String,
+        gradeCheckedOn: String?,
+        gradeNotes: String,
+    ) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -136,6 +147,7 @@ fun SeedCatalogAndCsvSheet(
     var threshold by remember { mutableStateOf("200") }
     var grade by remember { mutableStateOf("A+ Certified") }
     var inspectionDate by remember { mutableStateOf(LocalDate.now().toString()) }
+    var expiryDate by remember { mutableStateOf("") }
     var inspectionNotes by remember { mutableStateOf("") }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var errMsg by remember { mutableStateOf<String?>(null) }
@@ -152,8 +164,20 @@ fun SeedCatalogAndCsvSheet(
             }
             parseSeedCsvRows(raw).fold(
                 onSuccess = { rows ->
+                    val todayIso = LocalDate.now().toString()
                     rows.forEach { r ->
-                        onImportSeedLot(r.crop, r.variety, r.category, r.quantity, if (r.unit == "kg") "kg" else "seeds", r.lowStockThreshold)
+                        onImportSeedLot(
+                            r.crop,
+                            r.variety,
+                            r.category,
+                            r.quantity,
+                            if (r.unit == "kg") "kg" else "seeds",
+                            r.lowStockThreshold,
+                            r.expiryDate,
+                            r.grade,
+                            todayIso,
+                            "CSV import (${r.grade})",
+                        )
                     }
                     errMsg = null
                     statusMsg = "Imported ${rows.size} seed lot(s) cleanly!"
@@ -267,14 +291,28 @@ fun SeedCatalogAndCsvSheet(
                 AppTextField(value = quantity, onValueChange = { quantity = it }, label = "Quantity", keyboardType = KeyboardType.Decimal, modifier = Modifier.weight(1f))
                 AppTextField(value = threshold, onValueChange = { threshold = it }, label = "Low-stock alert", keyboardType = KeyboardType.Decimal, modifier = Modifier.weight(1f))
             }
-            AppTextField(value = inspectionDate, onValueChange = { inspectionDate = it }, label = "Inspection date (YYYY-MM-DD)")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppTextField(value = inspectionDate, onValueChange = { inspectionDate = it }, label = "Inspection date (YYYY-MM-DD)", modifier = Modifier.weight(1f))
+                AppTextField(value = expiryDate, onValueChange = { expiryDate = it }, label = "Expiry (YYYY-MM-DD, opt)", modifier = Modifier.weight(1f))
+            }
             AppTextField(value = inspectionNotes, onValueChange = { inspectionNotes = it }, label = "Inspection & germination notes")
 
             Button(
                 enabled = crop.isNotBlank() && variety.isNotBlank() && (quantity.toDoubleOrNull() ?: 0.0) > 0.0,
                 onClick = {
-                    val taggedVariety = "$variety [$grade · Inspected $inspectionDate]"
-                    onImportSeedLot(crop.trim(), taggedVariety, category, quantity.toDoubleOrNull() ?: 100.0, unit, threshold.toDoubleOrNull())
+                    val safeDate = inspectionDate.trim().takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) } ?: LocalDate.now().toString()
+                    onImportSeedLot(
+                        crop.trim(),
+                        variety.trim(),
+                        category,
+                        quantity.toDoubleOrNull() ?: 100.0,
+                        unit,
+                        threshold.toDoubleOrNull(),
+                        expiryDate.trim().ifBlank { null },
+                        grade,
+                        safeDate,
+                        inspectionNotes.trim().ifBlank { "Inspected ($grade) on $safeDate" },
+                    )
                     statusMsg = "Saved graded seed lot for $crop!"
                 },
                 modifier = Modifier.fillMaxWidth(),

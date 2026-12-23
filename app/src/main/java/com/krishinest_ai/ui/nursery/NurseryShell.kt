@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
@@ -355,6 +356,9 @@ fun NurseryShell(
     }
 
     var currentTab by rememberSaveable { mutableStateOf(NurseryTab.HOME) }
+    var batchesNavTrigger by rememberSaveable { mutableIntStateOf(0) }
+    var targetBatchDetailId by rememberSaveable { mutableStateOf<String?>(null) }
+    var targetTraysBatchId by rememberSaveable { mutableStateOf<String?>(null) }
     var marketSegment by rememberSaveable { mutableIntStateOf(0) } // 0=Insights, 1=Orders, 2=Requests, 3=Listings, 4=Reviews
     var marketNavCounter by rememberSaveable { mutableIntStateOf(0) }
     var ordersInitialStatus by rememberSaveable { mutableStateOf("requested") }
@@ -654,6 +658,9 @@ fun NurseryShell(
                         defaultContact = fullProfile?.phoneNumber
                             ?: sessionState.profile?.phoneNumber
                             ?: "",
+                        initialBatchId = targetBatchDetailId,
+                        openTraysForBatchId = targetTraysBatchId,
+                        navTrigger = batchesNavTrigger,
                         onOpenAlerts = { showAlertsSheet = true },
                         onOpenOrders = {
                             marketSegment = 1
@@ -685,7 +692,19 @@ fun NurseryShell(
                         onAddBatch = { showAddBatchSheet = true },
                         onAddSeed = { showAddSeedSheet = true },
                         onOpenSeeds = { showSeedsSheet = true },
-                        onOpenBatches = { currentTab = NurseryTab.BATCHES },
+                        onOpenBatches = {
+                            targetBatchDetailId = null
+                            targetTraysBatchId = null
+                            batchesNavTrigger++
+                            currentTab = NurseryTab.BATCHES
+                        },
+                        onOpenTrays = {
+                            val firstActive = state.batches.firstOrNull { !it.isSample && it.status == "active" }
+                            targetBatchDetailId = null
+                            targetTraysBatchId = firstActive?.id
+                            batchesNavTrigger++
+                            currentTab = NurseryTab.BATCHES
+                        },
                         onOpenSchemes = {
                             selectedSchemeId = null
                             showSchemesSheet = true
@@ -888,7 +907,7 @@ fun NurseryShell(
     if (showAddSeedSheet) {
         AddSeedLotSheet(
             onDismiss = { showAddSeedSheet = false },
-            onSubmit = { crop, variety, category, qty, unit, threshold ->
+            onSubmit = { crop, variety, category, qty, unit, threshold, supplier, expiryDate ->
                 nurseryVm.createSeedLot(
                     crop = crop,
                     variety = variety,
@@ -896,6 +915,8 @@ fun NurseryShell(
                     quantity = qty,
                     unit = unit,
                     lowStockThreshold = threshold,
+                    supplier = supplier,
+                    expiryDate = expiryDate,
                     onDone = { showAddSeedSheet = false },
                 )
             },
@@ -916,11 +937,13 @@ fun NurseryShell(
     if (showSeedsSheet) {
         SeedsListSheet(
             seeds = state.seeds,
+            isOnline = state.isOnline,
             onDismiss = { showSeedsSheet = false },
             onAddSeed = {
                 showSeedsSheet = false
                 showAddSeedSheet = true
             },
+            onDeleteSeed = { lot -> nurseryVm.deleteSeedLot(lot.id, lot.revision) },
         )
     }
 
@@ -963,6 +986,15 @@ fun NurseryShell(
             isOnline = state.isOnline,
             onFetchPassport = nurseryVm::fetchOrIssuePassport,
             onFetchPrediction = nurseryVm::fetchBatchPrediction,
+            onAssessQuality = nurseryVm::assessBatchQuality,
+            onLoadQualityHistory = nurseryVm::loadBatchQuality,
+            onVerifyPassport = nurseryVm::verifyPassportQr,
+            onOpenBatch = { matched ->
+                targetTraysBatchId = null
+                targetBatchDetailId = matched.id
+                batchesNavTrigger++
+                currentTab = NurseryTab.BATCHES
+            },
             onDismiss = { activeBatchToolTitle = null },
         )
     }
@@ -992,6 +1024,8 @@ fun NurseryShell(
             batches = state.batches,
             isOnline = state.isOnline,
             onUpdateBatchStock = { batch, newPlantCount, note, done ->
+                val adjustedSeeds = maxOf(batch.seedQuantity.coerceAtLeast(1), newPlantCount)
+                val adjustedGerm = maxOf(batch.germinatedCount, newPlantCount).coerceAtMost(adjustedSeeds)
                 nurseryVm.saveBatchFull(
                     existingId = batch.id,
                     batchName = batch.batchName,
@@ -1001,8 +1035,8 @@ fun NurseryShell(
                     plantingDate = batch.plantingDate,
                     expectedReadyDate = batch.expectedReadyDate,
                     seasonalSuitability = batch.seasonalSuitability,
-                    seedQty = batch.seedQuantity.coerceAtLeast(1),
-                    germinated = batch.germinatedCount,
+                    seedQty = adjustedSeeds,
+                    germinated = adjustedGerm,
                     plantCount = newPlantCount,
                     trayCount = batch.trayCount,
                     plantsPerTray = batch.plantsPerTray,
@@ -1080,7 +1114,7 @@ fun NurseryShell(
 
     if (showSeedCatalogCsvSheet) {
         SeedCatalogAndCsvSheet(
-            onImportSeedLot = { crop, variety, cat, qty, unit, threshold ->
+            onImportSeedLot = { crop, variety, cat, qty, unit, threshold, expiryDate, grade, checkedOn, gradeNotes ->
                 nurseryVm.createSeedLot(
                     crop = crop,
                     variety = variety,
@@ -1088,6 +1122,10 @@ fun NurseryShell(
                     quantity = qty,
                     unit = unit,
                     lowStockThreshold = threshold,
+                    expiryDate = expiryDate,
+                    grade = grade,
+                    gradeCheckedOn = checkedOn,
+                    gradeNotes = gradeNotes,
                     onDone = {},
                 )
             },
@@ -1101,6 +1139,14 @@ fun NurseryShell(
             onRunCloudScan = nurseryVm::runPlantScan,
             onApplyTrayCountToBatch = { batchId, newCount ->
                 val b = state.batches.firstOrNull { it.id == batchId } ?: return@SmartFieldIntelligenceSheet
+                val adjustedSeeds = maxOf(b.seedQuantity.coerceAtLeast(1), newCount)
+                val adjustedGerm = maxOf(b.germinatedCount, newCount).coerceAtMost(adjustedSeeds)
+                val adjustedTrays = b.trayCount
+                val adjustedPerTray = if (adjustedTrays != null && adjustedTrays > 0 && b.plantsPerTray != null && newCount > adjustedTrays * b.plantsPerTray) {
+                    (newCount + adjustedTrays - 1) / adjustedTrays
+                } else {
+                    b.plantsPerTray
+                }
                 nurseryVm.saveBatchFull(
                     existingId = b.id,
                     batchName = b.batchName,
@@ -1110,11 +1156,11 @@ fun NurseryShell(
                     plantingDate = b.plantingDate,
                     expectedReadyDate = b.expectedReadyDate,
                     seasonalSuitability = b.seasonalSuitability,
-                    seedQty = b.seedQuantity.coerceAtLeast(1),
-                    germinated = b.germinatedCount,
+                    seedQty = adjustedSeeds,
+                    germinated = adjustedGerm,
                     plantCount = newCount,
-                    trayCount = b.trayCount,
-                    plantsPerTray = b.plantsPerTray,
+                    trayCount = adjustedTrays,
+                    plantsPerTray = adjustedPerTray,
                     stage = b.growthStage,
                     shedId = b.shedId,
                     section = b.section,
@@ -1406,6 +1452,8 @@ private fun AddSeedLotSheet(
         qty: Double,
         unit: String,
         lowStockThreshold: Double?,
+        supplier: String,
+        expiryDate: String?,
     ) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1415,6 +1463,8 @@ private fun AddSeedLotSheet(
     var quantity by remember { mutableStateOf("") }
     var unit by remember { mutableStateOf("seeds") }
     var threshold by remember { mutableStateOf("") }
+    var supplier by remember { mutableStateOf("") }
+    var expiryDate by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -1474,6 +1524,21 @@ private fun AddSeedLotSheet(
                 }
             }
 
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppTextField(
+                    value = supplier,
+                    onValueChange = { supplier = it },
+                    label = "Supplier (optional)",
+                    modifier = Modifier.weight(1f),
+                )
+                AppTextField(
+                    value = expiryDate,
+                    onValueChange = { expiryDate = it; error = null },
+                    label = "Expiry YYYY-MM-DD",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
             error?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
@@ -1492,6 +1557,11 @@ private fun AddSeedLotSheet(
                         error = "Please enter a valid quantity."
                         return@PrimaryButton
                     }
+                    val cleanExpiry = expiryDate.trim()
+                    if (cleanExpiry.isNotBlank() && !cleanExpiry.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) {
+                        error = "Enter expiry date as YYYY-MM-DD (or leave blank)."
+                        return@PrimaryButton
+                    }
                     onSubmit(
                         trimmedCrop,
                         trimmedVariety,
@@ -1499,6 +1569,8 @@ private fun AddSeedLotSheet(
                         qtyVal,
                         unit,
                         threshold.toDoubleOrNull(),
+                        supplier.trim(),
+                        cleanExpiry.ifBlank { null },
                     )
                 },
             )
@@ -1511,11 +1583,14 @@ private fun AddSeedLotSheet(
 @Composable
 private fun SeedsListSheet(
     seeds: List<SeedLot>,
+    isOnline: Boolean = true,
     onDismiss: () -> Unit,
     onAddSeed: () -> Unit,
+    onDeleteSeed: (SeedLot) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val today = remember { LocalDate.now() }
+    var pendingDelete by remember { mutableStateOf<SeedLot?>(null) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -1569,34 +1644,47 @@ private fun SeedsListSheet(
                                     color = colors.onSurface,
                                 )
                                 Text(
-                                    text = "${lot.quantity} ${lot.unit}" +
-                                        lot.expiryDate?.let { " · Exp $it" }.orEmpty(),
+                                    text = buildList {
+                                        add("${lot.quantity} ${lot.unit}")
+                                        if (lot.grade != "ungraded") add("Grade ${lot.grade}")
+                                        if (lot.supplier.isNotBlank()) add(lot.supplier)
+                                        lot.expiryDate?.let { add("Exp $it") }
+                                    }.joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                 )
                             }
-                            if (expired || lot.isLowStock) {
-                                Surface(
-                                    color = if (expired) colors.errorContainer else Sun.copy(alpha = 0.2f),
-                                    shape = RoundedCornerShape(8.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (expired || lot.isLowStock) {
+                                    Surface(
+                                        color = if (expired) colors.errorContainer else Sun.copy(alpha = 0.2f),
+                                        shape = RoundedCornerShape(8.dp),
                                     ) {
-                                        Icon(
-                                            Icons.Filled.WarningAmber,
-                                            contentDescription = null,
-                                            tint = if (expired) colors.error else Sun,
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                        Text(
-                                            text = if (expired) "Expired" else "Low stock",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (expired) colors.error else colors.onSurface,
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.WarningAmber,
+                                                contentDescription = null,
+                                                tint = if (expired) colors.error else Sun,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Text(
+                                                text = if (expired) "Expired" else "Low stock",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (expired) colors.error else colors.onSurface,
+                                            )
+                                        }
                                     }
+                                }
+                                IconButton(
+                                    enabled = isOnline,
+                                    onClick = { pendingDelete = lot },
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(Icons.Filled.Delete, contentDescription = "Delete seed lot", tint = colors.error, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -1607,6 +1695,23 @@ private fun SeedsListSheet(
 
             Spacer(Modifier.height(12.dp))
         }
+    }
+
+    pendingDelete?.let { lot ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete seed lot?") },
+            text = { Text("Remove ${lot.crop} (${lot.variety}) from your seed inventory?") },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDelete = null
+                        onDeleteSeed(lot)
+                    },
+                ) { Text("Delete", color = colors.error, fontWeight = FontWeight.Bold) }
+            },
+        )
     }
 }
 

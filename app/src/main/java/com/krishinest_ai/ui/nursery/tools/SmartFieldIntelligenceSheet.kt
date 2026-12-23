@@ -27,6 +27,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -200,38 +201,73 @@ fun SmartFieldIntelligenceSheet(
                 0 -> {
                     var offlineRes by remember { mutableStateOf<OfflineLeafTriageResult?>(null) }
                     var cloudSummary by remember { mutableStateOf<String?>(null) }
+                    var leafErr by remember { mutableStateOf<String?>(null) }
                     var busy by remember { mutableStateOf(false) }
 
-                    val leafPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-                        if (uri == null) return@rememberLauncherForActivityResult
+                    fun analyzeLeafBitmap(bmp: Bitmap?) {
+                        if (bmp == null) {
+                            leafErr = "Unable to decode selected leaf photo."
+                            return
+                        }
                         scope.launch {
                             busy = true
+                            leafErr = null
                             cloudSummary = null
-                            val bytes = withContext(Dispatchers.IO) {
-                                runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
-                            }
-                            if (bytes != null && bytes.isNotEmpty()) {
-                                val bmp = withContext(Dispatchers.IO) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
-                                if (bmp != null) {
-                                    val local = withContext(Dispatchers.Default) { classifyLeafBitmapOnDevice(bmp) }
-                                    offlineRes = local
-                                    // Low confidence falls back to cloud vision when online (Section 6.1)
-                                    if (local.confidence < 0.75 && state.isOnline && bytes.size <= 4_500_000) {
-                                        val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                                        (onRunCloudScan("disease", "data:image/jpeg;base64,$b64") as? ApiResult.Success)?.data?.let {
-                                            cloudSummary = "${it.title}: ${it.assessment}"
-                                        }
-                                    }
+                            val local = withContext(Dispatchers.Default) { classifyLeafBitmapOnDevice(bmp) }
+                            offlineRes = local
+                            // Low confidence falls back to cloud vision when online (Section 6.1) with automatic JPEG downscale
+                            if (local.confidence < 0.75 && state.isOnline) {
+                                val dataUri = ImageDataUriHelper.bitmapToCompressedJpegDataUri(bmp)
+                                (onRunCloudScan("disease", dataUri) as? ApiResult.Success)?.data?.let {
+                                    cloudSummary = "${it.title}: ${it.assessment}"
                                 }
                             }
                             busy = false
                         }
                     }
 
-                    Text("Instant offline HSV canopy stress triage (<80ms on-device), with automatic Cloud Vision fallback when confidence < 75%.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    Button(enabled = !busy, onClick = { runCatching { leafPicker.launch("image/*") } }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (busy) "Analyzing foliage…" else "Select Leaf / Tray Photo (Works Offline)")
+                    val leafVisualPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+                        if (uri != null) scope.launch { analyzeLeafBitmap(ImageDataUriHelper.uriToScaledBitmap(context, uri)) }
                     }
+                    val leafContentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+                        if (uri != null) scope.launch { analyzeLeafBitmap(ImageDataUriHelper.uriToScaledBitmap(context, uri)) }
+                    }
+                    val leafDocPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+                        if (uri != null) scope.launch { analyzeLeafBitmap(ImageDataUriHelper.uriToScaledBitmap(context, uri)) }
+                    }
+                    val leafCameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp: Bitmap? ->
+                        if (bmp != null) analyzeLeafBitmap(bmp)
+                    }
+
+                    Text("Instant offline HSV canopy stress triage (<80ms on-device), with automatic Cloud Vision fallback when confidence < 75%.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = !busy,
+                            onClick = {
+                                leafErr = ImageDataUriHelper.launchResilientImagePicker(
+                                    visualMediaLauncher = leafVisualPicker,
+                                    getContentLauncher = leafContentPicker,
+                                    openDocumentLauncher = leafDocPicker,
+                                    cameraLauncher = leafCameraPicker,
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(if (busy) "Analyzing…" else "Gallery Photo")
+                        }
+                        OutlinedButton(
+                            enabled = !busy,
+                            onClick = {
+                                runCatching { leafCameraPicker.launch(null) }.onFailure {
+                                    leafErr = "Camera is unavailable on this device."
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Camera")
+                        }
+                    }
+                    leafErr?.let { Text(it, color = colors.error, style = MaterialTheme.typography.bodySmall) }
                     offlineRes?.let { r ->
                         Surface(color = colors.primaryContainer, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -288,18 +324,26 @@ fun SmartFieldIntelligenceSheet(
                     var detectedPerTray by remember { mutableStateOf("92") }
                     var appliedMsg by remember { mutableStateOf<String?>(null) }
 
-                    val countPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-                        if (uri == null) return@rememberLauncherForActivityResult
+                    fun estimateFromBitmap(bmp: Bitmap?) {
+                        if (bmp == null) return
                         scope.launch {
-                            val bmp = withContext(Dispatchers.IO) {
-                                runCatching { context.contentResolver.openInputStream(uri)?.use(BitmapFactory::decodeStream) }.getOrNull()
-                            }
-                            if (bmp != null) {
-                                val res = withContext(Dispatchers.Default) { classifyLeafBitmapOnDevice(bmp) }
-                                val estimated = ((traySize * (res.greenPct.coerceIn(40, 98))) / 100.0).roundToInt().coerceIn(1, traySize)
-                                detectedPerTray = estimated.toString()
-                            }
+                            val res = withContext(Dispatchers.Default) { classifyLeafBitmapOnDevice(bmp) }
+                            val estimated = ((traySize * (res.greenPct.coerceIn(40, 98))) / 100.0).roundToInt().coerceIn(1, traySize)
+                            detectedPerTray = estimated.toString()
                         }
+                    }
+
+                    val countVisualPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+                        if (uri != null) scope.launch { estimateFromBitmap(ImageDataUriHelper.uriToScaledBitmap(context, uri)) }
+                    }
+                    val countContentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+                        if (uri != null) scope.launch { estimateFromBitmap(ImageDataUriHelper.uriToScaledBitmap(context, uri)) }
+                    }
+                    val countDocPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+                        if (uri != null) scope.launch { estimateFromBitmap(ImageDataUriHelper.uriToScaledBitmap(context, uri)) }
+                    }
+                    val countCameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp: Bitmap? ->
+                        if (bmp != null) estimateFromBitmap(bmp)
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -307,8 +351,26 @@ fun SmartFieldIntelligenceSheet(
                             FilterChip(selected = traySize == cells, onClick = { traySize = cells }, label = { Text("$cells-cell tray") })
                         }
                     }
-                    Button(onClick = { runCatching { countPicker.launch("image/*") } }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Estimate Occupied Cells from Tray Photo")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                ImageDataUriHelper.launchResilientImagePicker(
+                                    visualMediaLauncher = countVisualPicker,
+                                    getContentLauncher = countContentPicker,
+                                    openDocumentLauncher = countDocPicker,
+                                    cameraLauncher = countCameraPicker,
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Gallery Tray Photo")
+                        }
+                        OutlinedButton(
+                            onClick = { runCatching { countCameraPicker.launch(null) } },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Camera")
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AppTextField(value = detectedPerTray, onValueChange = { detectedPerTray = it.filter(Char::isDigit) }, label = "Seedlings / tray (editable)", keyboardType = KeyboardType.Number, modifier = Modifier.weight(1f))

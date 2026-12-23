@@ -1,7 +1,7 @@
 package com.krishinest_ai.ui.nursery
 
+import android.graphics.Bitmap
 import android.net.Uri
-import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -65,6 +66,7 @@ import com.krishinest_ai.data.NurseryShed
 import com.krishinest_ai.ui.components.AppTextField
 import com.krishinest_ai.ui.components.PrimaryButton
 import com.krishinest_ai.ui.nursery.qr.PrintAndShareHelper
+import com.krishinest_ai.ui.nursery.tools.ImageDataUriHelper
 import com.krishinest_ai.ui.theme.AccentGreen
 import com.krishinest_ai.ui.theme.Sun
 import kotlinx.coroutines.launch
@@ -146,21 +148,15 @@ fun NurserySoilHubSheet(
     var savingTest by remember { mutableStateOf(false) }
     var scanningReport by remember { mutableStateOf(false) }
 
-    val reportPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun extractFromDataUri(dataUri: String?) {
+        if (dataUri == null) {
+            errorMsg = "Unable to read selected lab report image."
+            return
+        }
         scope.launch {
             scanningReport = true
             errorMsg = null
-            val rawMime = context.contentResolver.getType(uri) ?: "image/jpeg"
-            val mime = if (rawMime in setOf("image/png", "image/webp")) rawMime else "image/jpeg"
-            val bytes = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
-            if (bytes == null || bytes.isEmpty() || bytes.size > 4_500_000) {
-                errorMsg = "Select a lab report image under 4.5 MB."
-                scanningReport = false
-                return@launch
-            }
-            val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-            when (val res = onExtractReport(sampleKind, mediaType, "data:$mime;base64,$b64")) {
+            when (val res = onExtractReport(sampleKind, mediaType, dataUri)) {
                 is ApiResult.Success -> {
                     val f = res.data
                     f.ph?.let { phText = it.toString() }
@@ -178,6 +174,19 @@ fun NurserySoilHubSheet(
             }
             scanningReport = false
         }
+    }
+
+    val reportVisualPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) scope.launch { extractFromDataUri(ImageDataUriHelper.uriToCompressedJpegDataUri(context, uri)) }
+    }
+    val reportContentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) scope.launch { extractFromDataUri(ImageDataUriHelper.uriToCompressedJpegDataUri(context, uri)) }
+    }
+    val reportDocPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch { extractFromDataUri(ImageDataUriHelper.uriToCompressedJpegDataUri(context, uri)) }
+    }
+    val reportCameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp: Bitmap? ->
+        if (bmp != null) scope.launch { extractFromDataUri(ImageDataUriHelper.bitmapToCompressedJpegDataUri(bmp)) }
     }
 
     // Tab 1 (Crop Suitability) state
@@ -241,15 +250,34 @@ fun NurserySoilHubSheet(
                                 modifier = Modifier.weight(1f).heightIn(min = 46.dp),
                             ) {
                                 Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-                                Text(if (showAddForm) " Hide form" else " Add test")
+                                Text(if (showAddForm) " Hide" else " Add test")
                             }
                             OutlinedButton(
-                                onClick = { runCatching { reportPicker.launch("image/*") } },
+                                onClick = {
+                                    val err = ImageDataUriHelper.launchResilientImagePicker(
+                                        visualMediaLauncher = reportVisualPicker,
+                                        getContentLauncher = reportContentPicker,
+                                        openDocumentLauncher = reportDocPicker,
+                                        cameraLauncher = reportCameraPicker,
+                                    )
+                                    if (err != null) errorMsg = err
+                                },
                                 enabled = !scanningReport,
                                 modifier = Modifier.weight(1f).heightIn(min = 46.dp),
                             ) {
                                 Icon(Icons.Filled.DocumentScanner, null, Modifier.size(18.dp))
-                                Text(if (scanningReport) " Scanning…" else " Scan lab card")
+                                Text(if (scanningReport) " Scanning…" else " Scan lab")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching { reportCameraPicker.launch(null) }.onFailure {
+                                        errorMsg = "Camera is unavailable on this device."
+                                    }
+                                },
+                                enabled = !scanningReport,
+                                modifier = Modifier.heightIn(min = 46.dp),
+                            ) {
+                                Icon(Icons.Filled.CameraAlt, "Camera", Modifier.size(18.dp))
                             }
                         }
 

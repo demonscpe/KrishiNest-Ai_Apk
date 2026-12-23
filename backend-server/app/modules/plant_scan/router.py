@@ -58,11 +58,11 @@ async def run_vision(image: str, instruction: str):
         if response.status_code == 429:
             raise AppError(503, "scan_busy", "The vision service is busy. Please try again later.")
         if response.status_code == 404:
-            raise AppError(502, "scan_model_unavailable", "The configured vision model has no available endpoint. Check the model name and OpenRouter privacy settings, or choose another image-capable model.")
+            raise AppError(502, "scan_model_unavailable", "The configured vision model has no available endpoint. Check the vision model configuration.")
         if response.status_code in (401, 403):
-            raise AppError(502, "scan_provider_auth", "OpenRouter rejected the API key or access to this model. Check your API key and account permissions.")
+            raise AppError(502, "scan_provider_auth", "The vision AI service rejected the API credentials. Check server configuration.")
         if response.status_code == 402:
-            raise AppError(502, "scan_provider_credits", "OpenRouter reports insufficient credits for this scan. Check your account balance and model pricing.")
+            raise AppError(502, "scan_provider_credits", "The vision AI service reports insufficient credits for this scan.")
         if response.status_code >= 400:
             raise AppError(502, "scan_provider_error", "The vision service could not complete this scan. Please try again or check the configured model.")
         content = response.json()["choices"][0]["message"]["content"]

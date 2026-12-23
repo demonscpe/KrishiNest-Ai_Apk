@@ -74,6 +74,11 @@ data class SeedLot(
     val unit: String, // seeds | kg
     val lowStockThreshold: Double?,
     val expiryDate: String?,
+    val supplier: String = "",
+    val lotNumber: String = "",
+    val grade: String = "ungraded",
+    val germinationRate: Double? = null,
+    val revision: Int = 1,
 ) {
     val isLowStock: Boolean
         get() = lowStockThreshold != null && quantity <= lowStockThreshold

@@ -68,7 +68,30 @@ class NurseryApi(
         quantity: Double,
         unit: String,
         lowStockThreshold: Double?,
-    ) = service.createSeedLot(token, crop, variety, category, quantity, unit, lowStockThreshold)
+        supplier: String = "",
+        lotNumber: String = "",
+        expiryDate: String? = null,
+        grade: String = "ungraded",
+        gradeCheckedOn: String? = null,
+        gradeNotes: String = "",
+    ) = service.createSeedLot(
+        token = token,
+        crop = crop,
+        variety = variety,
+        category = category,
+        quantity = quantity,
+        unit = unit,
+        lowStockThreshold = lowStockThreshold,
+        supplier = supplier,
+        lotNumber = lotNumber,
+        expiryDate = expiryDate,
+        grade = grade,
+        gradeCheckedOn = gradeCheckedOn,
+        gradeNotes = gradeNotes,
+    )
+
+    suspend fun deleteSeedLot(token: String, lotId: String, revision: Int) =
+        service.deleteSeedLot(token, lotId, revision)
 
     suspend fun fetchWeather(lat: Double?, lng: Double?) = service.fetchWeather(lat, lng)
 }

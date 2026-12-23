@@ -1,7 +1,7 @@
 package com.krishinest_ai.ui.nursery
 
+import android.graphics.Bitmap
 import android.net.Uri
-import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -72,6 +73,7 @@ import com.krishinest_ai.data.NurseryHomeState
 import com.krishinest_ai.ui.components.AppTextField
 import com.krishinest_ai.ui.components.PrimaryButton
 import com.krishinest_ai.ui.nursery.qr.PrintAndShareHelper
+import com.krishinest_ai.ui.nursery.tools.ImageDataUriHelper
 import com.krishinest_ai.ui.theme.AccentGreen
 import com.krishinest_ai.ui.theme.EmeraldPrimary
 import com.krishinest_ai.ui.theme.ErrorLight
@@ -119,8 +121,9 @@ fun StockUpdateSheet(
                     }
                 }
                 if (selected != null) {
+                    val maxAllowed = maxOf(selected.germinatedCount, selected.seedQuantity).coerceAtLeast(selected.plantCount)
                     Text(
-                        "Current: ${selected.plantCount} plants · Max germinated: ${selected.germinatedCount}",
+                        "Current: ${selected.plantCount} plants · Germinated: ${selected.germinatedCount} · Sown: ${selected.seedQuantity}",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
@@ -136,8 +139,8 @@ fun StockUpdateSheet(
                         text = if (isOnline) "Save stock count" else "Queue offline stock update",
                         onClick = {
                             val newCount = countText.toIntOrNull()
-                            if (newCount == null || newCount < 0 || newCount > selected.germinatedCount) {
-                                error = "Plant count must be between 0 and ${selected.germinatedCount}."
+                            if (newCount == null || newCount < 0 || newCount > maxAllowed) {
+                                error = "Plant count must be between 0 and $maxAllowed."
                                 return@PrimaryButton
                             }
                             onUpdateBatchStock(selected, newCount, reason.ifBlank { "Stock count adjusted" }, onDismiss)
@@ -169,30 +172,34 @@ fun PlantScanSheet(
     var result by remember { mutableStateOf<NurseryBackendService.PlantScanSummary?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun runScanWithDataUri(dataUri: String?) {
+        if (dataUri == null) {
+            error = "Unable to read selected plant photo."
+            return
+        }
         scope.launch {
             scanning = true
             error = null
             result = null
-            val rawMime = context.contentResolver.getType(uri) ?: "image/jpeg"
-            val mime = when (rawMime) {
-                "image/png", "image/webp" -> rawMime
-                else -> "image/jpeg"
-            }
-            val bytes = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
-            if (bytes == null || bytes.isEmpty() || bytes.size > 4_500_000) {
-                error = "Choose a JPEG/PNG/WebP plant photo under 4.5 MB."
-                scanning = false
-                return@launch
-            }
-            val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-            when (val res = onRunScan(scanType, "data:$mime;base64,$b64")) {
+            when (val res = onRunScan(scanType, dataUri)) {
                 is ApiResult.Success -> result = res.data
                 is ApiResult.Error -> error = res.message
             }
             scanning = false
         }
+    }
+
+    val visualPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) scope.launch { runScanWithDataUri(ImageDataUriHelper.uriToCompressedJpegDataUri(context, uri)) }
+    }
+    val contentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) scope.launch { runScanWithDataUri(ImageDataUriHelper.uriToCompressedJpegDataUri(context, uri)) }
+    }
+    val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch { runScanWithDataUri(ImageDataUriHelper.uriToCompressedJpegDataUri(context, uri)) }
+    }
+    val cameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp: Bitmap? ->
+        if (bmp != null) scope.launch { runScanWithDataUri(ImageDataUriHelper.bitmapToCompressedJpegDataUri(bmp)) }
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -209,18 +216,41 @@ fun PlantScanSheet(
                 }
             }
 
-            Button(
-                onClick = { runCatching { picker.launch("image/*") } },
-                enabled = !scanning,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-            ) {
-                if (scanning) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onPrimary)
-                    Text("  Analyzing image…")
-                } else {
-                    Icon(Icons.Filled.AddAPhoto, null, Modifier.size(18.dp))
-                    Text("  Choose plant photo to scan", fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        val err = ImageDataUriHelper.launchResilientImagePicker(
+                            visualMediaLauncher = visualPicker,
+                            getContentLauncher = contentPicker,
+                            openDocumentLauncher = docPicker,
+                            cameraLauncher = cameraPicker,
+                        )
+                        if (err != null) error = err
+                    },
+                    enabled = !scanning,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                ) {
+                    if (scanning) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                        Text("  Analyzing…")
+                    } else {
+                        Icon(Icons.Filled.AddAPhoto, null, Modifier.size(18.dp))
+                        Text("  Gallery Photo", fontWeight = FontWeight.Bold)
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        runCatching { cameraPicker.launch(null) }.onFailure {
+                            error = "Camera is unavailable on this device."
+                        }
+                    },
+                    enabled = !scanning,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                ) {
+                    Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp))
+                    Text("  Camera", fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -294,15 +324,16 @@ fun DemandForecastSheet(
             } else {
                 LazyColumn(modifier = Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(entries) { e ->
-                        val suggestedTrays = ((e.gap.coerceAtLeast(0) + 49) / 50)
+                        val suggestedTrays = if (e.recommendedTrays98Cell > 0) e.recommendedTrays98Cell else ((e.gap.coerceAtLeast(0) + 97) / 98)
                         Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
                             Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(e.crop, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                    Text("Demand: ${e.forecastedDemand} · Supply: ${e.activeSupply}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                    Text("4-wk demand: ${e.forecastedDemand} · Active stock: ${e.activeSupply}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                                     if (suggestedTrays > 0) {
+                                        val sowBySuffix = if (e.targetSowBy.isNotBlank()) " by ${e.targetSowBy}" else " ahead of peak window"
                                         Text(
-                                            text = "Recommendation ($selectedSeason): sow $suggestedTrays trays (50/tray) ahead of peak window",
+                                            text = "Recommendation ($selectedSeason): sow $suggestedTrays trays (98-cell)$sowBySuffix",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = EmeraldPrimary,
                                         )

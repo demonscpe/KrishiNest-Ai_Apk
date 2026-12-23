@@ -94,6 +94,7 @@ fun NurseryManageTab(
     onAddSeed: () -> Unit,
     onOpenSeeds: () -> Unit,
     onOpenBatches: () -> Unit,
+    onOpenTrays: () -> Unit = onOpenBatches,
     onOpenSchemes: () -> Unit,
     onOpenTool: (String) -> Unit,
 ) {
@@ -231,7 +232,8 @@ fun NurseryManageTab(
                                         onClick = {
                                             when (tile.id) {
                                                 "Seeds" -> onOpenSeeds()
-                                                "Batch management", "Tray management" -> onOpenBatches()
+                                                "Batch management" -> onOpenBatches()
+                                                "Tray management" -> onOpenTrays()
                                                 "Schemes" -> onOpenSchemes()
                                                 else -> onOpenTool(tile.id)
                                             }

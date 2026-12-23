@@ -2,6 +2,7 @@ package com.krishinest_ai.ui.nursery.batches
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,11 +33,20 @@ fun BatchesRouteHost(
     state: NurseryHomeState,
     vm: NurseryViewModel,
     defaultContact: String,
+    initialBatchId: String? = null,
+    openTraysForBatchId: String? = null,
+    navTrigger: Int = 0,
     onOpenAlerts: () -> Unit,
     onOpenOrders: () -> Unit,
     onOpenQualityTool: () -> Unit,
 ) {
     var route by remember { mutableStateOf<BatchesSubRoute>(BatchesSubRoute.Main) }
+    LaunchedEffect(navTrigger, initialBatchId, openTraysForBatchId) {
+        when {
+            !openTraysForBatchId.isNullOrBlank() -> route = BatchesSubRoute.Trays(openTraysForBatchId)
+            !initialBatchId.isNullOrBlank() -> route = BatchesSubRoute.BatchDetail(initialBatchId)
+        }
+    }
     var conflict409 by remember { mutableStateOf(false) }
     var showScanTray by rememberSaveable { mutableStateOf(false) }
     var showCsvImport by rememberSaveable { mutableStateOf(false) }

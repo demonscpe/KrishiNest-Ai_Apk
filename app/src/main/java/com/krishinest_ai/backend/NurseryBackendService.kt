@@ -372,25 +372,100 @@ class NurseryBackendService(
         if (!seedLotId.isNullOrBlank()) body.put("seed_lot_id", seedLotId.trim())
         return http.request("POST", "/nursery/batches/estimate-germination", token, body) { text ->
             val obj = JSONObject(text)
-            val rate = obj.optDouble("estimated_germination_rate", obj.optDouble("germination_percent", 0.0))
-            val expected = obj.optInt("estimated_germinated_count", 0)
-            if (rate > 0) "Expected germination ~${rate.toInt()}% (~$expected seedlings)" else text
+            val rate = obj.optDouble(
+                "expected_germination_pct",
+                obj.optDouble("estimated_germination_rate", obj.optDouble("germination_percent", 0.0)),
+            )
+            val expected = obj.optInt(
+                "expected_germinated_count",
+                obj.optInt("estimated_germinated_count", 0),
+            )
+            val survivalPct = obj.optDouble("expected_survival_pct", 0.0)
+            val surviving = obj.optInt("expected_surviving_plants", 0)
+            when {
+                rate > 0 && survivalPct > 0 ->
+                    "Expected germination ~${rate.toInt()}% (~$expected seedlings · ~${survivalPct.toInt()}% survival -> ~$surviving plants)"
+                rate > 0 ->
+                    "Expected germination ~${rate.toInt()}% (~$expected seedlings)"
+                else -> "Estimate ready for $seedQuantity seeds."
+            }
         }
     }
 
     suspend fun revokeBatchPassport(token: String, batchId: String): ApiResult<Unit> =
         http.request("DELETE", "/nursery/batches/$batchId/passport", token) { _ -> }
 
+    data class QualityCheckResult(
+        val title: String,
+        val assessment: String,
+        val observations: List<String>,
+        val nextSteps: List<String>,
+        val uncertainty: String,
+        val classifierLabel: String,
+        val classifierConfidencePct: Int,
+        val saved: Boolean,
+    )
+
+    suspend fun assessSeedlingQuality(
+        token: String,
+        batchId: String,
+        imageDataUri: String,
+        trayNumber: Int? = null,
+        heightCm: Double? = null,
+        leafCount: Int? = null,
+        save: Boolean = true,
+    ): ApiResult<QualityCheckResult> {
+        val body = JSONObject()
+            .put("batch_id", batchId.trim())
+            .put("image", imageDataUri)
+            .put("save", save)
+        if (trayNumber != null && trayNumber >= 1) body.put("tray_number", trayNumber)
+        if (heightCm != null && heightCm > 0.0) body.put("height_cm", heightCm.coerceAtMost(500.0))
+        if (leafCount != null && leafCount >= 0) body.put("leaf_count", leafCount.coerceAtMost(1000))
+        return http.request("POST", "/quality/assess", token, body, readTimeoutMs = 45_000) { text ->
+            val obj = JSONObject(text)
+            val res = obj.optJSONObject("result") ?: obj
+            val cls = obj.optJSONObject("classifier")
+            val obs = res.optJSONArray("observations") ?: JSONArray()
+            val steps = res.optJSONArray("next_steps") ?: JSONArray()
+            val conf = cls?.optDouble("classifier_confidence", 0.0) ?: 0.0
+            QualityCheckResult(
+                title = res.optString("title", "Seedling Quality Assessment"),
+                assessment = res.optString("assessment", ""),
+                observations = List(obs.length()) { i -> obs.optString(i) }.filter { it.isNotBlank() },
+                nextSteps = List(steps.length()) { i -> steps.optString(i) }.filter { it.isNotBlank() },
+                uncertainty = res.optString("uncertainty", ""),
+                classifierLabel = cls?.optString("classifier_label").orEmpty().ifBlank { "Advisory Check" },
+                classifierConfidencePct = (conf * 100.0).toInt().coerceIn(0, 100),
+                saved = obj.optBoolean("saved", save),
+            )
+        }
+    }
+
     suspend fun listQualityAssessments(token: String, batchId: String): ApiResult<List<QualityAssessmentItem>> =
         http.request("GET", "/quality/batches/$batchId/assessments", token) { text ->
             val arr = BackendHttpClient.parseArray(text)
             List(arr.length()) { i ->
                 val q = arr.getJSONObject(i)
+                val nested = q.optJSONObject("assessment")
+                val label = q.optString("classifier_label")
+                    .ifBlank { q.optString("grade") }
+                    .ifBlank { q.optString("quality_grade") }
+                    .ifBlank { nested?.optString("title").orEmpty() }
+                    .ifBlank { "Advisory Check" }
+                val rawConf = if (q.has("classifier_confidence") && !q.isNull("classifier_confidence")) {
+                    q.optDouble("classifier_confidence", 0.0) * 100.0
+                } else {
+                    q.optDouble("score", q.optDouble("overall_score", 0.0))
+                }
+                val summary = nested?.optString("assessment").orEmpty()
+                    .ifBlank { q.optString("summary") }
+                    .ifBlank { q.optString("notes") }
                 QualityAssessmentItem(
                     id = q.optString("id"),
-                    grade = q.optString("grade", q.optString("quality_grade", "Grade A")),
-                    score = q.optDouble("score", q.optDouble("overall_score", 0.0)),
-                    summary = q.optString("summary", q.optString("notes", "")),
+                    grade = label,
+                    score = rawConf,
+                    summary = summary,
                     createdAt = q.optString("created_at"),
                 )
             }
@@ -568,6 +643,7 @@ class NurseryBackendService(
             List(arr.length()) { i ->
                 val sd = arr.getJSONObject(i)
                 val hasTh = sd.has("low_stock_threshold") && !sd.isNull("low_stock_threshold")
+                val hasGerm = sd.has("germination_rate") && !sd.isNull("germination_rate")
                 SeedLot(
                     id = sd.optString("id"),
                     crop = sd.optString("crop", "Seed"),
@@ -577,6 +653,11 @@ class NurseryBackendService(
                     unit = sd.optString("unit", "seeds"),
                     lowStockThreshold = if (hasTh) sd.optDouble("low_stock_threshold") else null,
                     expiryDate = sd.optString("expiry_date").takeIf { it.isNotBlank() && it != "null" },
+                    supplier = sd.optString("supplier").takeUnless { it == "null" }.orEmpty(),
+                    lotNumber = sd.optString("lot_number").takeUnless { it == "null" }.orEmpty(),
+                    grade = sd.optString("grade", "ungraded").ifBlank { "ungraded" },
+                    germinationRate = if (hasGerm) sd.optDouble("germination_rate") else null,
+                    revision = sd.optInt("revision", 1).coerceAtLeast(1),
                 )
             }
         }
@@ -590,23 +671,49 @@ class NurseryBackendService(
         quantity: Double,
         unit: String,
         lowStockThreshold: Double?,
+        supplier: String = "",
+        lotNumber: String = "",
+        expiryDate: String? = null,
+        grade: String = "ungraded",
+        gradeCheckedOn: String? = null,
+        gradeNotes: String = "",
     ): ApiResult<Unit> {
         val validCategory = if (category in ALLOWED_SEED_CATEGORIES) category else "other"
-        val cleanQty = if (unit == "seeds") quantity.toInt().toDouble() else quantity
+        val safeUnit = if (unit == "kg") "kg" else "seeds"
+        val cleanQty = if (safeUnit == "seeds") quantity.toInt().toDouble() else quantity
+        val safeGrade = when (grade.trim().uppercase()) {
+            "A", "A+", "A+ CERTIFIED" -> "A"
+            "B", "GRADE B", "TRUTHFULLY LABELLED" -> "B"
+            "C", "GRADE C" -> "C"
+            else -> "ungraded"
+        }
         val body = JSONObject()
-            .put("crop", crop.trim())
-            .put("variety", variety.trim())
+            .put("crop", crop.trim().take(100))
+            .put("variety", variety.trim().take(100))
             .put("category", validCategory)
             .put("quantity", cleanQty)
-            .put("unit", unit)
+            .put("unit", safeUnit)
+            .put("supplier", supplier.trim().take(150))
+            .put("lot_number", lotNumber.trim().take(100))
         if (lowStockThreshold != null && lowStockThreshold >= 0) {
             body.put(
                 "low_stock_threshold",
-                if (unit == "seeds") lowStockThreshold.toInt().toDouble() else lowStockThreshold,
+                if (safeUnit == "seeds") lowStockThreshold.toInt().toDouble() else lowStockThreshold,
             )
+        }
+        val cleanExpiry = expiryDate?.trim()?.takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
+        if (cleanExpiry != null) body.put("expiry_date", cleanExpiry)
+        val cleanChecked = gradeCheckedOn?.trim()?.takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
+        if (safeGrade != "ungraded" && cleanChecked != null) {
+            body.put("grade", safeGrade)
+                .put("grade_checked_on", cleanChecked)
+                .put("grade_notes", gradeNotes.trim().ifBlank { "Inspected on $cleanChecked" }.take(1000))
         }
         return http.request("POST", "/nursery/seeds", token, body) { _ -> }
     }
+
+    suspend fun deleteSeedLot(token: String, lotId: String, revision: Int): ApiResult<Unit> =
+        http.request("DELETE", "/nursery/seeds/$lotId?revision=${revision.coerceAtLeast(1)}", token) { _ -> }
 
     suspend fun listIssues(token: String): ApiResult<List<NurseryIssue>> =
         http.request("GET", "/nursery/issues", token) { text ->
@@ -1354,26 +1461,98 @@ class NurseryBackendService(
         issuedAt = obj.optString("issued_at"),
     )
 
+    data class PassportVerificationSummary(
+        val token: String,
+        val valid: Boolean,
+        val revoked: Boolean,
+        val nurseryName: String,
+        val crop: String,
+        val variety: String,
+        val grade: String,
+        val plantCount: Int,
+        val growthStage: String,
+        val chainStatus: String,
+    )
+
+    suspend fun verifyPublicPassport(rawInput: String): ApiResult<PassportVerificationSummary> {
+        val trimmed = rawInput.trim()
+        val token = trimmed
+            .substringAfter("passport/", trimmed)
+            .substringAfter("passports/", trimmed.substringAfter("passport/", trimmed))
+            .substringBefore('?')
+            .substringBefore('#')
+            .trim('/')
+            .trim()
+        if (!token.matches(Regex("^[A-Za-z0-9_-]{8,128}$"))) {
+            return ApiResult.Error("Enter a valid passport QR token (8–128 characters).")
+        }
+        val verifyRes = http.request("GET", "/passports/$token/verify", token = null) { JSONObject(it) }
+        val detailsRes = http.request("GET", "/passports/$token", token = null) { JSONObject(it) }
+        return when (verifyRes) {
+            is ApiResult.Error -> verifyRes
+            is ApiResult.Success -> {
+                val v = verifyRes.data
+                val d = (detailsRes as? ApiResult.Success)?.data ?: v
+                val chainOk = v.optBoolean("valid", v.optBoolean("verified", !d.optBoolean("revoked", false)))
+                val revoked = v.optBoolean("revoked", d.optBoolean("revoked", false))
+                ApiResult.Success(
+                    PassportVerificationSummary(
+                        token = token,
+                        valid = chainOk && !revoked,
+                        revoked = revoked,
+                        nurseryName = d.optString("nursery_name", "Registered Nursery"),
+                        crop = d.optString("crop", ""),
+                        variety = d.optString("variety", ""),
+                        grade = d.optString("grade", "Grade A"),
+                        plantCount = d.optInt("plant_count", 0),
+                        growthStage = d.optString("growth_stage", ""),
+                        chainStatus = when {
+                            revoked -> "Revoked passport — no longer active"
+                            chainOk -> "Cryptographic hash-chain verified"
+                            else -> "Verification check failed"
+                        },
+                    ),
+                )
+            }
+        }
+    }
+
     suspend fun getBatchPredictionSummary(token: String, batchId: String): ApiResult<String> =
         http.request("GET", "/nursery/batches/$batchId/prediction", token) { text ->
             val obj = JSONObject(text)
             val ready = obj.optString("predicted_ready_date").ifBlank {
                 obj.optString("expected_ready_date")
             }
-            val days = if (obj.has("days_remaining") && !obj.isNull("days_remaining")) {
-                obj.optInt("days_remaining")
-            } else if (obj.has("estimated_days_remaining") && !obj.isNull("estimated_days_remaining")) {
-                obj.optInt("estimated_days_remaining")
-            } else {
-                null
+            val rangeStart = obj.optString("range_start")
+            val rangeEnd = obj.optString("range_end")
+            val days = when {
+                obj.has("remaining_days_estimate") && !obj.isNull("remaining_days_estimate") ->
+                    obj.optInt("remaining_days_estimate")
+                obj.has("days_remaining") && !obj.isNull("days_remaining") ->
+                    obj.optInt("days_remaining")
+                obj.has("estimated_days_remaining") && !obj.isNull("estimated_days_remaining") ->
+                    obj.optInt("estimated_days_remaining")
+                else -> null
             }
-            val conf = obj.optString("confidence").ifBlank { obj.optString("confidence_label") }
-            val note = obj.optString("explanation").ifBlank { obj.optString("summary") }
+            val conf = obj.optString("confidence_level")
+                .ifBlank { obj.optString("confidence") }
+                .ifBlank { obj.optString("confidence_label") }
+            val factorsArr = obj.optJSONArray("factors")
+            val factorLines = if (factorsArr != null && factorsArr.length() > 0) {
+                List(minOf(3, factorsArr.length())) { i -> "• ${factorsArr.optString(i)}" }
+                    .filter { it.length > 2 }
+                    .joinToString("\n")
+            } else {
+                obj.optString("explanation").ifBlank { obj.optString("summary") }
+            }
             buildList {
-                if (ready.isNotBlank()) add("Predicted ready date: $ready")
-                if (days != null) add("Estimated days left: $days")
-                if (conf.isNotBlank()) add("Confidence: $conf")
-                if (note.isNotBlank()) add(note)
+                if (ready.isNotBlank()) {
+                    val window = if (rangeStart.isNotBlank() && rangeEnd.isNotBlank()) " ($rangeStart to $rangeEnd)" else ""
+                    add("Predicted ready date: $ready$window")
+                }
+                if (days != null) add("Estimated days left: $days day${if (days == 1) "" else "s"}")
+                if (conf.isNotBlank()) add("Confidence: ${conf.replaceFirstChar(Char::uppercase)}")
+                if (factorLines.isNotBlank()) add(factorLines)
             }.joinToString("\n").ifBlank { "Prediction loaded successfully." }
         }
 
@@ -1593,6 +1772,8 @@ class NurseryBackendService(
         val activeSupply: Int,
         val gap: Int,
         val confidence: String,
+        val recommendedTrays98Cell: Int = 0,
+        val targetSowBy: String = "",
     )
 
     data class IrrigationLineData(
@@ -1641,18 +1822,35 @@ class NurseryBackendService(
     suspend fun getDemandForecast(token: String): ApiResult<List<DemandForecastEntry>> =
         http.request("GET", "/ml/demand-forecast", token) { text ->
             val obj = JSONObject(text)
-            val arr = obj.optJSONArray("forecasts")
+            val arr = obj.optJSONArray("sowing_recommendations")
+                ?: obj.optJSONArray("sowing_plan")
+                ?: obj.optJSONArray("forecasts")
                 ?: obj.optJSONArray("crops")
                 ?: obj.optJSONArray("recommendations")
                 ?: JSONArray()
             List(arr.length()) { i ->
                 val f = arr.getJSONObject(i)
+                val demand = f.optInt(
+                    "projected_4wk_demand",
+                    f.optInt("forecasted_demand", f.optInt("projected_demand", 0)),
+                )
+                val supply = f.optInt(
+                    "active_plants",
+                    f.optInt("active_supply", f.optInt("current_supply", 0)),
+                )
+                val gap = f.optInt(
+                    "shortage_gap",
+                    f.optInt("recommended_gap", f.optInt("gap", (demand - supply).coerceAtLeast(0))),
+                )
+                val trays98 = f.optInt("recommended_trays_98cell", if (gap > 0) (gap + 97) / 98 else 0)
                 DemandForecastEntry(
                     crop = f.optString("crop", "Crop"),
-                    forecastedDemand = f.optInt("forecasted_demand", f.optInt("projected_demand", 0)),
-                    activeSupply = f.optInt("active_supply", f.optInt("current_supply", 0)),
-                    gap = f.optInt("recommended_gap", f.optInt("gap", 0)),
-                    confidence = f.optString("confidence", f.optString("trend", "steady")),
+                    forecastedDemand = demand,
+                    activeSupply = supply,
+                    gap = gap,
+                    confidence = f.optString("confidence", f.optString("trend", "4-week forecast")),
+                    recommendedTrays98Cell = trays98,
+                    targetSowBy = f.optString("target_sow_by", ""),
                 )
             }
         }

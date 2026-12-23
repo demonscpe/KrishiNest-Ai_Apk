@@ -2,6 +2,7 @@ package com.krishinest_ai.ui.nursery.tools
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -333,8 +334,14 @@ fun DailyChecklistAndLogsSheet(
                     var entries by remember(batchId) { mutableStateOf(if (batchId.isNotBlank()) db.listPhotoJournal(batchId) else emptyList()) }
                     var caption by remember { mutableStateOf("") }
 
-                    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-                        if (uri == null || batchId.isBlank()) return@rememberLauncherForActivityResult
+                    fun recordJournalUri(uri: Uri?) {
+                        if (uri == null || batchId.isBlank()) return
+                        runCatching {
+                            context.contentResolver.takePersistableUriPermission(
+                                uri,
+                                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                            )
+                        }
                         val stage = realBatches.firstOrNull { it.id == batchId }?.growthStage ?: "seedling"
                         db.addPhotoJournal(
                             KrishiNestSqliteDb.PhotoJournalRow(
@@ -349,6 +356,10 @@ fun DailyChecklistAndLogsSheet(
                         caption = ""
                         entries = db.listPhotoJournal(batchId)
                     }
+
+                    val visualPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { recordJournalUri(it) }
+                    val contentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { recordJournalUri(it) }
+                    val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { recordJournalUri(it) }
 
                     if (realBatches.isEmpty()) {
                         Text("Create a batch first to record dated growth photos.", color = colors.onSurfaceVariant)
@@ -366,7 +377,16 @@ fun DailyChecklistAndLogsSheet(
                             }
                         }
                         AppTextField(value = caption, onValueChange = { caption = it }, label = "Checkpoint note (e.g. Day 14 true-leaf emergence)")
-                        Button(onClick = { runCatching { picker.launch("image/*") } }, modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = {
+                                ImageDataUriHelper.launchResilientImagePicker(
+                                    visualMediaLauncher = visualPicker,
+                                    getContentLauncher = contentPicker,
+                                    openDocumentLauncher = docPicker,
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                             Icon(Icons.Filled.AddAPhoto, null, Modifier.size(18.dp))
                             Text("  Add Dated Journal Photo")
                         }
