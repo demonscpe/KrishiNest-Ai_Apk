@@ -114,7 +114,7 @@ fun NurseryManageTab(
         "Stock and inventory" to listOf(
             NurseryToolTile("Stock update", "Stock update", "Adjust plant counts", Icons.Filled.EditNote),
             NurseryToolTile("Seeds", "Seeds (${state.seeds.size})", if (lowSeeds > 0) "$lowSeeds low stock" else "Lots & expiry", Icons.Filled.Inventory2),
-            NurseryToolTile("Seed catalog & CSV", "Seed CSV & Grade", "ICAR catalog & 100-row CSV", Icons.Filled.Inventory2),
+            NurseryToolTile("Seed catalog & CSV", "Seed Catalog", "Reference, grade & CSV", Icons.Filled.Inventory2),
             NurseryToolTile("Tray management", "Tray management", "Trays & labels", Icons.Filled.GridView),
             NurseryToolTile("Soil & Media", "Soil & Media", "Cocopeat, pH & EC", Icons.Filled.Science),
         ),
