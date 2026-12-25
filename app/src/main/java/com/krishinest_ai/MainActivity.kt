@@ -1,6 +1,7 @@
 package com.krishinest_ai
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -26,6 +27,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -33,6 +37,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.krishinest_ai.data.Dest
+import com.krishinest_ai.data.SessionStore
 import com.krishinest_ai.notifications.DeepLinkRouter
 import com.krishinest_ai.notifications.NotificationChannels
 import com.krishinest_ai.ui.auth.FarmerRegisterScreen
@@ -47,12 +52,18 @@ import com.krishinest_ai.ui.nursery.NurseryShell
 import com.krishinest_ai.ui.onboarding.OnboardingScreen
 import com.krishinest_ai.ui.session.BiometricHelper
 import com.krishinest_ai.ui.session.SessionViewModel
+import com.krishinest_ai.ui.session.isRtlLanguage
 import com.krishinest_ai.ui.session.localizedContext
 import com.krishinest_ai.ui.splash.SplashScreen
 import com.krishinest_ai.ui.theme.KrishiNest_AiTheme
 import com.krishinest_ai.ui.welcome.WelcomeScreen
 
 class MainActivity : FragmentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        val savedLang = runCatching { SessionStore(newBase).preferredLanguage }.getOrDefault("en")
+        super.attachBaseContext(newBase.localizedContext(savedLang))
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -100,6 +111,7 @@ class MainActivity : FragmentActivity() {
             val localizedCtx = remember(baseContext, state.language) {
                 baseContext.localizedContext(state.language)
             }
+            val layoutDirection = if (isRtlLanguage(state.language)) LayoutDirection.Rtl else LayoutDirection.Ltr
             val systemDark = isSystemInDarkTheme()
             val isDark = when (state.themeMode) {
                 "dark" -> true
@@ -131,7 +143,9 @@ class MainActivity : FragmentActivity() {
 
             CompositionLocalProvider(
                 LocalContext provides localizedCtx,
+                LocalResources provides localizedCtx.resources,
                 LocalConfiguration provides localizedCtx.resources.configuration,
+                LocalLayoutDirection provides layoutDirection,
                 LocalActivityResultRegistryOwner provides this@MainActivity,
                 LocalOnBackPressedDispatcherOwner provides this@MainActivity,
             ) {

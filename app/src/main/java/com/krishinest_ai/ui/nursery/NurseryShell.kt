@@ -359,6 +359,7 @@ fun NurseryShell(
     }
 
     var currentTab by rememberSaveable { mutableStateOf(NurseryTab.HOME) }
+    var isMarketChatOpen by remember { mutableStateOf(false) }
     var batchesNavTrigger by rememberSaveable { mutableIntStateOf(0) }
     var targetBatchDetailId by rememberSaveable { mutableStateOf<String?>(null) }
     var targetTraysBatchId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -722,6 +723,7 @@ fun NurseryShell(
                         navCounter = marketNavCounter,
                         onOpenAlerts = { showAlertsSheet = true },
                         onCreateBatchFromRequest = { currentTab = NurseryTab.BATCHES },
+                        onChatOpenChanged = { isMarketChatOpen = it },
                     )
 
                     NurseryTab.NURSERY -> NurseryManageTab(
@@ -834,7 +836,7 @@ fun NurseryShell(
         )
 
         // Floating dark pill bottom navigation bar (phones < 600dp)
-        if (!isTabletWidth) {
+        if (!isTabletWidth && !(currentTab == NurseryTab.MARKET && isMarketChatOpen)) {
             NurseryFloatingPillNavBar(
                 currentTab = currentTab,
                 marketBadgeCount = state.newOrdersCount + state.newPlantRequestsCount,

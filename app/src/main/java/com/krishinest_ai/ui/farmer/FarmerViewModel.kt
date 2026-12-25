@@ -464,6 +464,44 @@ class FarmerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun payOrderOnline(
+        orderId: String,
+        method: String,
+        instrument: org.json.JSONObject,
+        mpin: String = "",
+        bankUserId: String = "",
+        bankPassword: String = "",
+        otp: String = "",
+        onError: (String) -> Unit,
+        onDone: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: run {
+                onError("Session expired — please sign in again.")
+                return@launch
+            }
+            when (
+                val res = farmerBackend.payOrderDemo(
+                    token = token,
+                    orderId = orderId,
+                    method = method,
+                    instrument = instrument,
+                    mpin = mpin,
+                    bankUserId = bankUserId,
+                    bankPassword = bankPassword,
+                    otp = otp,
+                )
+            ) {
+                is ApiResult.Success -> {
+                    _state.value = _state.value.copy(actionMessage = "Payment confirmed (${res.data})!")
+                    refresh(silent = true)
+                    onDone()
+                }
+                is ApiResult.Error -> onError(res.message)
+            }
+        }
+    }
+
     fun switchToPayAtNursery(orderId: String) {
         viewModelScope.launch {
             val token = resolveToken() ?: return@launch
@@ -490,16 +528,28 @@ class FarmerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun submitReview(orderId: String, rating: Int, comment: String, onDone: () -> Unit) {
+    fun submitReview(
+        orderId: String,
+        rating: Int,
+        comment: String,
+        onError: (String) -> Unit = {},
+        onDone: () -> Unit,
+    ) {
         viewModelScope.launch {
-            val token = resolveToken() ?: return@launch
+            val token = resolveToken() ?: run {
+                onError("Session expired — please sign in again.")
+                return@launch
+            }
             when (val res = farmerBackend.submitOrderReview(token, orderId, rating, comment)) {
                 is ApiResult.Success -> {
                     _state.value = _state.value.copy(actionMessage = "Thank you for reviewing!")
                     refresh(silent = true)
                     onDone()
                 }
-                is ApiResult.Error -> _state.value = _state.value.copy(errorMessage = res.message)
+                is ApiResult.Error -> {
+                    _state.value = _state.value.copy(errorMessage = res.message)
+                    onError(res.message)
+                }
             }
         }
     }
@@ -541,7 +591,8 @@ class FarmerViewModel(application: Application) : AndroidViewModel(application) 
 
     suspend fun uploadChatPhoto(fileName: String, contentType: String, bytes: ByteArray): ApiResult<String> {
         val token = resolveToken() ?: return ApiResult.Error("Sign in required.")
-        return nurseryBackend.uploadFile(token, "chat-media", fileName, contentType, bytes)
+        // Backend chat.py & files/service.py accept only "nursery-images" or "seedling-images" (JPEG/PNG/WebP)
+        return nurseryBackend.uploadFile(token, "seedling-images", fileName, contentType, bytes)
     }
 
     fun createPlantRequest(
@@ -615,14 +666,63 @@ class FarmerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun createPlot(landId: String, name: String, area: Double, unit: String, onDone: () -> Unit) {
+    fun createPlot(
+        landId: String,
+        name: String,
+        area: Double,
+        unit: String,
+        onError: (String) -> Unit = {},
+        onDone: () -> Unit,
+    ) {
         viewModelScope.launch {
-            val token = resolveToken() ?: return@launch
+            val token = resolveToken() ?: run { onError("Sign in required."); return@launch }
             when (val res = farmerBackend.createPlot(token, landId, name, area, unit)) {
                 is ApiResult.Success -> {
                     _state.value = _state.value.copy(actionMessage = "Plot added!")
                     refresh(silent = true)
                     onDone()
+                }
+                is ApiResult.Error -> {
+                    _state.value = _state.value.copy(errorMessage = res.message)
+                    onError(res.message)
+                }
+            }
+        }
+    }
+
+    fun updatePlot(
+        plotId: String,
+        landId: String,
+        name: String,
+        area: Double,
+        unit: String,
+        revision: Int,
+        onError: (String) -> Unit = {},
+        onDone: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: run { onError("Sign in required."); return@launch }
+            when (val res = farmerBackend.updatePlot(token, plotId, landId, name, area, unit, revision)) {
+                is ApiResult.Success -> {
+                    _state.value = _state.value.copy(actionMessage = "Plot updated!")
+                    refresh(silent = true)
+                    onDone()
+                }
+                is ApiResult.Error -> {
+                    _state.value = _state.value.copy(errorMessage = res.message)
+                    onError(res.message)
+                }
+            }
+        }
+    }
+
+    fun deletePlot(plotId: String, revision: Int) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: return@launch
+            when (val res = farmerBackend.deletePlot(token, plotId, revision)) {
+                is ApiResult.Success -> {
+                    _state.value = _state.value.copy(actionMessage = "Plot deleted.")
+                    refresh(silent = true)
                 }
                 is ApiResult.Error -> _state.value = _state.value.copy(errorMessage = res.message)
             }
@@ -643,13 +743,14 @@ class FarmerViewModel(application: Application) : AndroidViewModel(application) 
         notes: String,
         onError: (String) -> Unit,
         onDone: () -> Unit,
+        stage: String? = null,
     ) {
         viewModelScope.launch {
-            val token = resolveToken() ?: return@launch
+            val token = resolveToken() ?: run { onError("Sign in required."); return@launch }
             when (
                 val res = farmerBackend.createCrop(
                     token, landId, plotId, crop, variety, status,
-                    plantingDate, expectedDate, quantity, unit, source, notes,
+                    plantingDate, expectedDate, quantity, unit, source, notes, stage,
                 )
             ) {
                 is ApiResult.Success -> {
@@ -662,9 +763,106 @@ class FarmerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun updateCrop(
+        cropId: String,
+        landId: String,
+        plotId: String,
+        crop: String,
+        variety: String,
+        status: String,
+        plantingDate: String?,
+        expectedDate: String?,
+        quantity: Int,
+        unit: String,
+        source: String,
+        stage: String?,
+        notes: String,
+        revision: Int,
+        onError: (String) -> Unit,
+        onDone: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: run { onError("Sign in required."); return@launch }
+            when (
+                val res = farmerBackend.updateCrop(
+                    token, cropId, landId, plotId, crop, variety, status,
+                    plantingDate, expectedDate, quantity, unit, source, stage, notes, revision,
+                )
+            ) {
+                is ApiResult.Success -> {
+                    _state.value = _state.value.copy(actionMessage = "Crop updated!")
+                    refresh(silent = true)
+                    onDone()
+                }
+                is ApiResult.Error -> onError(res.message)
+            }
+        }
+    }
+
+    fun deleteCrop(cropId: String, revision: Int) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: return@launch
+            when (val res = farmerBackend.deleteCrop(token, cropId, revision)) {
+                is ApiResult.Success -> {
+                    _state.value = _state.value.copy(actionMessage = "Crop deleted.")
+                    refresh(silent = true)
+                }
+                is ApiResult.Error -> _state.value = _state.value.copy(errorMessage = res.message)
+            }
+        }
+    }
+
+    fun importCropsCsv(
+        landId: String,
+        plotId: String,
+        rows: List<ParsedFarmerCropRow>,
+        onSummary: (String) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: run {
+                onSummary("Sign in required to import crops.")
+                return@launch
+            }
+            var ok = 0
+            var failed = 0
+            rows.forEach { r ->
+                val expected = if (r.status == "Planned") r.plantingDate else null
+                val planting = if (r.status != "Planned") r.plantingDate else null
+                when (
+                    farmerBackend.createCrop(
+                        token = token,
+                        landId = landId,
+                        plotId = plotId,
+                        crop = r.crop,
+                        variety = r.variety,
+                        status = r.status,
+                        plantingDate = planting,
+                        expectedDate = expected,
+                        quantity = r.quantity,
+                        unit = "plants",
+                        source = "own seed",
+                        notes = "Imported via CSV",
+                    )
+                ) {
+                    is ApiResult.Success -> ok++
+                    is ApiResult.Error -> failed++
+                }
+            }
+            val msg = if (failed == 0) "Imported $ok crop record(s)!" else "Imported $ok, failed $failed."
+            _state.value = _state.value.copy(actionMessage = msg)
+            onSummary(msg)
+            refresh(silent = true)
+        }
+    }
+
     suspend fun loadCropTimeline(cropId: String): ApiResult<List<FarmerBackendService.CropTimelineItem>> {
         val token = resolveToken() ?: return ApiResult.Error("Sign in required.")
         return farmerBackend.listCropTimeline(token, cropId)
+    }
+
+    suspend fun loadCropHistory(cropId: String): ApiResult<List<FarmerBackendService.CropHistoryItem>> {
+        val token = resolveToken() ?: return ApiResult.Error("Sign in required.")
+        return farmerBackend.listCropHistory(token, cropId)
     }
 
     suspend fun addCropTimeline(
@@ -674,9 +872,14 @@ class FarmerViewModel(application: Application) : AndroidViewModel(application) 
         notes: String,
         aliveCount: Int?,
         healthStatus: String?,
+        revision: Int,
     ): ApiResult<Unit> {
         val token = resolveToken() ?: return ApiResult.Error("Sign in required.")
-        return farmerBackend.addCropTimeline(token, cropId, kind, dateIso, notes, aliveCount, healthStatus)
+        val res = farmerBackend.addCropTimeline(token, cropId, kind, dateIso, notes, aliveCount, healthStatus, revision)
+        if (res is ApiResult.Success) {
+            refresh(silent = true)
+        }
+        return res
     }
 
     suspend fun changeAccountEmail(currentPwd: String, newEmail: String): ApiResult<String> {

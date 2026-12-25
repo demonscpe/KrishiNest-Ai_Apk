@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -120,6 +121,7 @@ fun FarmerShell(
     }
 
     var currentTab by rememberSaveable { mutableStateOf(FarmerTab.HOME) }
+    var isChatOpen by remember { mutableStateOf(false) }
     var showRagChat by remember { mutableStateOf(false) }
     var showPassportVerify by remember { mutableStateOf(false) }
     var initialPassportToken by remember { mutableStateOf("") }
@@ -159,7 +161,7 @@ fun FarmerShell(
         state.plantRequests.count { it.status !in setOf("delivered", "rejected", "cancelled") }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState, modifier = Modifier.padding(bottom = 86.dp)) },
+        snackbarHost = { SnackbarHost(snackbarHostState, modifier = Modifier.padding(bottom = if (isChatOpen) 16.dp else 86.dp)) },
         containerColor = colors.background,
     ) { innerPadding ->
         Box(
@@ -174,11 +176,12 @@ fun FarmerShell(
                         modifier = Modifier.statusBarsPadding().navigationBarsPadding(),
                     ) {
                         FarmerTab.entries.forEach { tab ->
+                            val tabLabel = tab.labelRes?.let { stringResource(it) } ?: tab.label
                             NavigationRailItem(
                                 selected = currentTab == tab,
                                 onClick = { currentTab = tab },
-                                icon = { Icon(if (currentTab == tab) tab.selectedIcon else tab.unselectedIcon, contentDescription = tab.label) },
-                                label = { Text(tab.label) },
+                                icon = { Icon(if (currentTab == tab) tab.selectedIcon else tab.unselectedIcon, contentDescription = tabLabel) },
+                                label = { Text(tabLabel) },
                             )
                         }
                     }
@@ -210,6 +213,7 @@ fun FarmerShell(
                     state = state,
                     onRefresh = { farmerVm.refresh() },
                     onPayOnline = { id, upi -> farmerVm.payOrderDemoUpi(id, upi) },
+                    onPayOnlineFull = farmerVm::payOrderOnline,
                     onSwitchToPayAtNursery = farmerVm::switchToPayAtNursery,
                     onCancelOrder = farmerVm::cancelOrder,
                     onDownloadReceipt = farmerVm::downloadOrderReceiptPdf,
@@ -218,6 +222,7 @@ fun FarmerShell(
                     onLoadMessages = farmerVm::loadMessages,
                     onSendMessage = farmerVm::sendMessage,
                     onUploadChatPhoto = farmerVm::uploadChatPhoto,
+                    onChatOpenChanged = { isChatOpen = it },
                 )
 
                 FarmerTab.LANDS -> FarmerLandsTab(
@@ -227,8 +232,14 @@ fun FarmerShell(
                     onSearchPlaces = farmerVm::searchPlaces,
                     onSaveField = farmerVm::saveField,
                     onCreatePlot = farmerVm::createPlot,
+                    onUpdatePlot = farmerVm::updatePlot,
+                    onDeletePlot = farmerVm::deletePlot,
                     onCreateCrop = farmerVm::createCrop,
+                    onUpdateCrop = farmerVm::updateCrop,
+                    onDeleteCrop = farmerVm::deleteCrop,
+                    onImportCropsCsv = farmerVm::importCropsCsv,
                     onLoadTimeline = farmerVm::loadCropTimeline,
+                    onLoadHistory = farmerVm::loadCropHistory,
                     onAddTimeline = farmerVm::addCropTimeline,
                 )
 
@@ -269,7 +280,7 @@ fun FarmerShell(
                 )
             }
 
-            if (!isTabletWidth) {
+            if (!isTabletWidth && !isChatOpen) {
                 FarmerFloatingPillNavBar(
                     currentTab = currentTab,
                     requestsBadgeCount = openCount,

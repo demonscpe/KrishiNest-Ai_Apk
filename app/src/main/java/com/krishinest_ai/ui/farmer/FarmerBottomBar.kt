@@ -40,23 +40,27 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.krishinest_ai.R
 import com.krishinest_ai.ui.theme.AccentGreen
 import com.krishinest_ai.ui.theme.EmeraldPrimary
 
 enum class FarmerTab(
     val label: String,
+    @StringRes val labelRes: Int?,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
 ) {
-    HOME("Home", Icons.Filled.Home, Icons.Outlined.Home),
-    MARKET("Market", Icons.Filled.Storefront, Icons.Outlined.Storefront),
-    REQUESTS("Requests", Icons.AutoMirrored.Filled.ReceiptLong, Icons.AutoMirrored.Outlined.ReceiptLong),
-    LANDS("Lands", Icons.Filled.Landscape, Icons.Outlined.Landscape),
-    PROFILE("Profile", Icons.Filled.Person, Icons.Outlined.Person),
+    HOME("Home", R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home),
+    MARKET("Market", R.string.nav_market, Icons.Filled.Storefront, Icons.Outlined.Storefront),
+    REQUESTS("Requests", R.string.nav_requests, Icons.AutoMirrored.Filled.ReceiptLong, Icons.AutoMirrored.Outlined.ReceiptLong),
+    LANDS("Lands", R.string.nav_lands, Icons.Filled.Landscape, Icons.Outlined.Landscape),
+    PROFILE("Profile", R.string.nav_profile, Icons.Filled.Person, Icons.Outlined.Person),
 }
 
 /**
@@ -156,14 +160,14 @@ fun FarmerFloatingPillNavBar(
                             ) {
                                 Icon(
                                     imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = tab.label,
+                                    contentDescription = tab.labelRes?.let { stringResource(it) } ?: tab.label,
                                     tint = if (selected) selectedIconInk else tint,
                                     modifier = Modifier.size(21.dp),
                                 )
                             }
                             if (selected) {
                                 Text(
-                                    text = tab.label,
+                                    text = tab.labelRes?.let { stringResource(it) } ?: tab.label,
                                     color = selectedTextInk,
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontWeight = FontWeight.SemiBold,

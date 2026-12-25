@@ -96,6 +96,7 @@ fun MarketRouteHost(
     navCounter: Int = 0,
     onOpenAlerts: () -> Unit,
     onCreateBatchFromRequest: () -> Unit,
+    onChatOpenChanged: (Boolean) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val busy by vm.marketBusy.collectAsState()
@@ -103,6 +104,13 @@ fun MarketRouteHost(
     var activeOrderStatusFilter by rememberSaveable(initialOrderStatus, navCounter) { mutableStateOf(initialOrderStatus) }
     var ordersNavToken by rememberSaveable { mutableIntStateOf(navCounter) }
     var route by remember { mutableStateOf<MarketSubRoute>(MarketSubRoute.Main) }
+    val isChatOpen = route is MarketSubRoute.OrderChat || route is MarketSubRoute.RequestChat
+    LaunchedEffect(isChatOpen) {
+        onChatOpenChanged(isChatOpen)
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { onChatOpenChanged(false) }
+    }
     var editorError by remember { mutableStateOf<String?>(null) }
 
     var quickDeclineOrder by remember { mutableStateOf<MarketplaceOrder?>(null) }

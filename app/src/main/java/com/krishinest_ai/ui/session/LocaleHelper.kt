@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.content.res.AssetManager
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.os.LocaleList
 import java.util.Locale
 
 data class LanguageOption(
@@ -56,11 +57,16 @@ fun languageOptionFor(code: String): LanguageOption =
 fun toAssistantLanguage(code: String): String =
     if (code in ASSISTANT_LANGUAGE_CODES) code else "en"
 
+fun isRtlLanguage(code: String): Boolean = code.trim().lowercase().startsWith("ur")
+
 fun Context.localizedContext(languageCode: String): Context {
     val safeCode = if (languageCode in SUPPORTED_LANGUAGE_CODES) languageCode else "en"
     val locale = Locale.forLanguageTag(safeCode)
+    Locale.setDefault(locale)
     val config = Configuration(resources.configuration)
     config.setLocale(locale)
+    config.setLocales(LocaleList(locale))
+    config.setLayoutDirection(locale)
     val configCtx = createConfigurationContext(config)
     return object : ContextWrapper(this) {
         override fun getResources(): Resources = configCtx.resources

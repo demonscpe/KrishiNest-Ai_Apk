@@ -853,6 +853,8 @@ class NurseryBackendService(
             invoiceNumber = o.optStr("invoice_number"),
             nurseryContact = o.optStr("nursery_contact"),
             updatedAt = o.optStr("updated_at").ifBlank { o.optStr("created_at") },
+            farmerUnread = o.optInt("farmer_unread", 0),
+            nurseryName = o.optStr("nursery_name"),
         )
     }
 
@@ -985,6 +987,9 @@ class NurseryBackendService(
             updates = updates,
             createdAt = p.optStr("created_at"),
             updatedAt = p.optStr("updated_at"),
+            farmerUnread = p.optInt("farmer_unread", 0),
+            nurseryName = p.optStr("nursery_name"),
+            rejectionReason = p.optStr("rejection_reason"),
         )
     }
 

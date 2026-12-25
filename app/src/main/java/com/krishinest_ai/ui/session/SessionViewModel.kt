@@ -200,8 +200,12 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
                         )
                         return@launch
                     }
-                    profile?.preferredLanguage?.takeIf { it in SUPPORTED_LANGUAGE_CODES }?.let {
-                        store.preferredLanguage = it
+                    profile?.preferredLanguage?.takeIf { it in SUPPORTED_LANGUAGE_CODES }?.let { serverLang ->
+                        if (serverLang != "en" || store.preferredLanguage == "en") {
+                            store.preferredLanguage = serverLang
+                        } else {
+                            api.patchProfile(fb.idToken, preferredLanguage = store.preferredLanguage)
+                        }
                     }
                     applyAuthenticatedState(
                         fb = fb,

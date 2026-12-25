@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -108,17 +109,17 @@ import kotlinx.coroutines.withContext
 
 data class FarmerDocTemplate(
     val key: String,
-    val shortLabel: String,
-    val fullLabel: String,
-    val hint: String,
+    @StringRes val shortLabelRes: Int,
+    @StringRes val fullLabelRes: Int,
+    @StringRes val hintRes: Int,
 )
 
 private val FARMER_DOC_TEMPLATES = listOf(
-    FarmerDocTemplate("patta", "Patta", "Pattadar Passbook / Patta", "Land ownership passbook"),
-    FarmerDocTemplate("ror_1b", "1-B", "ROR 1-B (Record of Rights)", "Official ownership extract"),
-    FarmerDocTemplate("adangal_1a", "1-A", "1-A / Adangal / Pahani", "Seasonal cultivation record"),
-    FarmerDocTemplate("aadhaar", "Aadhaar", "Aadhaar / Farmer ID", "Identity verification"),
-    FarmerDocTemplate("bank_passbook", "Bank", "Bank Passbook", "DBT subsidy account proof"),
+    FarmerDocTemplate("patta", R.string.farmer_doc_patta_short, R.string.farmer_doc_patta_full, R.string.farmer_doc_patta_hint),
+    FarmerDocTemplate("ror_1b", R.string.farmer_doc_1b_short, R.string.farmer_doc_1b_full, R.string.farmer_doc_1b_hint),
+    FarmerDocTemplate("adangal_1a", R.string.farmer_doc_1a_short, R.string.farmer_doc_1a_full, R.string.farmer_doc_1a_hint),
+    FarmerDocTemplate("aadhaar", R.string.farmer_doc_aadhaar_short, R.string.farmer_doc_aadhaar_full, R.string.farmer_doc_aadhaar_hint),
+    FarmerDocTemplate("bank_passbook", R.string.farmer_doc_bank_short, R.string.farmer_doc_bank_full, R.string.farmer_doc_bank_hint),
 )
 
 private data class FarmerSchemeRule(
@@ -221,7 +222,7 @@ fun FarmerProfileTab(
                 }.getOrNull()
             }
             if (loaded == null || loaded.third.isEmpty()) {
-                pickerNotice = "Unable to load selected photo. Try another JPG or PNG."
+                pickerNotice = context.getString(R.string.farmer_err_load_photo)
                 return@launch
             }
             onUploadProfilePhoto(loaded.first, loaded.second, loaded.third)
@@ -241,7 +242,7 @@ fun FarmerProfileTab(
         }.isSuccess
         if (!ok) {
             val fallback = runCatching { photoFallbackLauncher.launch("image/*") }.isSuccess
-            if (!fallback) pickerNotice = "No photo picker app available on this device."
+            if (!fallback) pickerNotice = context.getString(R.string.farmer_err_no_photo_picker)
         }
     }
 
@@ -274,16 +275,19 @@ fun FarmerProfileTab(
                 }.getOrNull()
             }
             if (loaded == null || loaded.third.isEmpty()) {
-                pickerNotice = "Unable to read selected file. Try choosing a PDF, JPG, or PNG."
+                pickerNotice = context.getString(R.string.farmer_err_read_file)
                 return@launch
             }
             if (loaded.third.size > 10 * 1024 * 1024) {
-                pickerNotice = "File exceeds 10 MB limit."
+                pickerNotice = context.getString(R.string.farmer_err_file_size)
                 return@launch
             }
             val tmpl = FARMER_DOC_TEMPLATES.find { it.key == selectedDocKey }
-            val label = if (selectedDocKey == "other") customDocLabel.trim().ifBlank { "Land Document" }
-            else tmpl?.fullLabel ?: "Farmer Document"
+            val label = if (selectedDocKey == "other") {
+                customDocLabel.trim().ifBlank { context.getString(R.string.farmer_land_doc_default) }
+            } else {
+                tmpl?.let { context.getString(it.fullLabelRes) } ?: context.getString(R.string.farmer_doc_label_default)
+            }
             pickerNotice = null
             onUploadDocument(selectedDocKey, label, loaded.first, loaded.second, loaded.third)
             if (selectedDocKey == "other") customDocLabel = ""
@@ -305,7 +309,7 @@ fun FarmerProfileTab(
         if (!opened) {
             val fallback = runCatching { getContentLauncher.launch("*/*") }.isSuccess
             if (!fallback) {
-                pickerNotice = "No file picker app available on this device."
+                pickerNotice = context.getString(R.string.farmer_err_no_file_picker)
             }
         }
     }
@@ -399,7 +403,7 @@ fun FarmerProfileTab(
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
                                     if (isVerifiedFarmer) {
-                                        Icon(Icons.Filled.Verified, contentDescription = "Verified Farmer", tint = AccentGreen, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Filled.Verified, contentDescription = stringResource(R.string.farmer_verified_badge), tint = AccentGreen, modifier = Modifier.size(18.dp))
                                     }
                                 }
                                 if (state.email.isNotBlank()) {
@@ -416,7 +420,7 @@ fun FarmerProfileTab(
                                             color = if (state.emailVerified) AccentGreen.copy(alpha = 0.2f) else Sun.copy(alpha = 0.22f),
                                         ) {
                                             Text(
-                                                text = if (state.emailVerified) "Verified" else "Unverified",
+                                                text = stringResource(if (state.emailVerified) R.string.farmer_status_verified else R.string.farmer_status_unverified),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                 color = if (state.emailVerified) EmeraldPrimary else Color(0xFF8C5A00),
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
@@ -426,8 +430,8 @@ fun FarmerProfileTab(
                                 }
                                 if (state.phone.isNotBlank()) Text(state.phone, style = MaterialTheme.typography.bodySmall)
                                 Text(
-                                    text = if (isVerifiedFarmer) "Verified Farmer · 5/5 docs"
-                                    else "${state.fields.size} field${if (state.fields.size != 1) "s" else ""} · $uploadedCoreCount/5 docs uploaded",
+                                    text = if (isVerifiedFarmer) stringResource(R.string.farmer_verified_docs_short)
+                                    else stringResource(R.string.farmer_fields_docs_summary, state.fields.size, uploadedCoreCount),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = if (isVerifiedFarmer) AccentGreen else EmeraldPrimary,
                                 )
@@ -442,7 +446,7 @@ fun FarmerProfileTab(
                         ) {
                             Icon(Icons.Filled.Edit, null, modifier = Modifier.size(16.dp), tint = EmeraldPrimary)
                             Spacer(Modifier.width(6.dp))
-                            Text("Edit Profile", color = EmeraldPrimary, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.edit_profile), color = EmeraldPrimary, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -469,13 +473,13 @@ fun FarmerProfileTab(
                         )
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = if (isVerifiedFarmer) "Verified Farmer" else "Verification Pending ($uploadedCoreCount/5)",
+                                text = if (isVerifiedFarmer) stringResource(R.string.farmer_verified_badge)
+                                else stringResource(R.string.farmer_verification_pending, uploadedCoreCount),
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = if (isVerifiedFarmer) EmeraldPrimary else Color(0xFF8C5A00),
                             )
                             Text(
-                                text = if (isVerifiedFarmer) "All 5 required documents uploaded. Ready for all schemes."
-                                else "Upload Patta, 1-B, 1-A, Aadhaar & Bank Passbook to auto-verify.",
+                                text = stringResource(if (isVerifiedFarmer) R.string.farmer_verified_desc else R.string.farmer_pending_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
                             )
@@ -495,9 +499,9 @@ fun FarmerProfileTab(
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("Land & Scheme Documents", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                                Text(stringResource(R.string.farmer_docs_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                                 Text(
-                                    text = "$uploadedCoreCount of 5 required uploaded (auto-verifies at 5/5)",
+                                    text = stringResource(R.string.farmer_docs_progress, uploadedCoreCount),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (isVerifiedFarmer) EmeraldPrimary else colors.onSurfaceVariant,
                                 )
@@ -532,21 +536,25 @@ fun FarmerProfileTab(
                                     leadingIcon = if (hasDoc) {
                                         { Icon(Icons.Filled.CheckCircle, null, tint = AccentGreen, modifier = Modifier.size(16.dp)) }
                                     } else null,
-                                    label = { Text(tmpl.shortLabel, maxLines = 1, softWrap = false) },
+                                    label = { Text(stringResource(tmpl.shortLabelRes), maxLines = 1, softWrap = false) },
                                 )
                             }
                             FilterChip(
                                 selected = selectedDocKey == "other",
                                 onClick = { selectedDocKey = "other" },
-                                label = { Text("Other", maxLines = 1, softWrap = false) },
+                                label = { Text(stringResource(R.string.farmer_doc_other), maxLines = 1, softWrap = false) },
                             )
                         }
 
                         val activeTemplate = FARMER_DOC_TEMPLATES.find { it.key == selectedDocKey }
                         if (selectedDocKey == "other") {
-                            AppTextField(value = customDocLabel, onValueChange = { customDocLabel = it }, label = "Document name (e.g., Caste / Income Certificate)")
+                            AppTextField(value = customDocLabel, onValueChange = { customDocLabel = it }, label = stringResource(R.string.farmer_doc_other_hint))
                         } else if (activeTemplate != null) {
-                            Text("${activeTemplate.fullLabel} — ${activeTemplate.hint}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            Text(
+                                "${stringResource(activeTemplate.fullLabelRes)} — ${stringResource(activeTemplate.hintRes)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
                         }
 
                         Button(
@@ -558,12 +566,17 @@ fun FarmerProfileTab(
                             if (state.uploadingDocument) {
                                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onPrimary)
                                 Spacer(Modifier.width(8.dp))
-                                Text("Processing…", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.processing_label), fontWeight = FontWeight.Bold)
                             } else {
                                 Icon(Icons.Filled.UploadFile, null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                val targetLabel = activeTemplate?.shortLabel ?: "Document"
-                                Text(if (state.isOnline) "Upload $targetLabel (PDF / Photo)" else "Offline — Connect to upload", fontWeight = FontWeight.Bold)
+                                val targetLabel = activeTemplate?.let { stringResource(it.shortLabelRes) }
+                                    ?: stringResource(R.string.farmer_doc_label_default)
+                                Text(
+                                    if (state.isOnline) stringResource(R.string.farmer_upload_doc_btn, targetLabel)
+                                    else stringResource(R.string.farmer_offline_upload_btn),
+                                    fontWeight = FontWeight.Bold,
+                                )
                             }
                         }
 
@@ -571,7 +584,9 @@ fun FarmerProfileTab(
                             Surface(color = colors.errorContainer, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                                 Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(err, style = MaterialTheme.typography.bodySmall, color = colors.onErrorContainer, modifier = Modifier.weight(1f))
-                                    TextButton(onClick = { pickerNotice = null; onClearDocumentError() }) { Text("Dismiss", color = colors.error) }
+                                    TextButton(onClick = { pickerNotice = null; onClearDocumentError() }) {
+                                        Text(stringResource(R.string.dismiss), color = colors.error)
+                                    }
                                 }
                             }
                         }
@@ -592,7 +607,7 @@ fun FarmerProfileTab(
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(doc.label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(
-                                            text = "${doc.fileName} · ${doc.uploadedAt.ifBlank { "Uploaded" }}",
+                                            text = "${doc.fileName} · ${doc.uploadedAt.ifBlank { stringResource(R.string.uploaded_short) }}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = colors.onSurfaceVariant,
                                             maxLines = 1,
@@ -609,19 +624,19 @@ fun FarmerProfileTab(
                                                         val opened = runCatching {
                                                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(res.data.signedUrl)))
                                                         }.isSuccess
-                                                        if (!opened) infoMsg = "Open document" to "No viewer app available for this file."
+                                                        if (!opened) infoMsg = context.getString(R.string.farmer_open_doc_title) to context.getString(R.string.farmer_err_no_viewer)
                                                     }
-                                                    is ApiResult.Error -> infoMsg = "Could not open file" to res.message
+                                                    is ApiResult.Error -> infoMsg = context.getString(R.string.farmer_err_open_file) to res.message
                                                 }
                                                 openingFileId = null
                                             }
                                         },
                                     ) {
                                         if (openingFileId == doc.fileId) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                        else Icon(Icons.AutoMirrored.Filled.OpenInNew, "Open", tint = colors.primary, modifier = Modifier.size(18.dp))
+                                        else Icon(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.farmer_open_doc_title), tint = colors.primary, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(onClick = { confirmRemoveDoc = doc }) {
-                                        Icon(Icons.Filled.Delete, "Remove", tint = colors.error, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Filled.Delete, stringResource(R.string.btn_remove), tint = colors.error, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -641,14 +656,14 @@ fun FarmerProfileTab(
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("Scheme Eligibility", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                                Text(stringResource(R.string.farmer_scheme_eligibility), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                                 Text(
-                                    text = "$eligibleSchemesCount of ${FARMER_SCHEME_RULES.size} schemes document-ready",
+                                    text = stringResource(R.string.farmer_scheme_ready_count, eligibleSchemesCount, FARMER_SCHEME_RULES.size),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (eligibleSchemesCount > 0) EmeraldPrimary else colors.onSurfaceVariant,
                                 )
                             }
-                            TextButton(onClick = onOpenSchemes) { Text("All schemes") }
+                            TextButton(onClick = onOpenSchemes) { Text(stringResource(R.string.farmer_all_schemes)) }
                         }
 
                         FARMER_SCHEME_RULES.forEachIndexed { idx, rule ->
@@ -665,7 +680,8 @@ fun FarmerProfileTab(
                                         shape = RoundedCornerShape(99.dp),
                                     ) {
                                         Text(
-                                            text = if (ready) "Ready" else "${missingKeys.size} missing",
+                                            text = if (ready) stringResource(R.string.farmer_scheme_ready)
+                                            else stringResource(R.string.farmer_scheme_missing, missingKeys.size),
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             color = if (ready) EmeraldPrimary else Color(0xFF8C5A00),
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -678,14 +694,15 @@ fun FarmerProfileTab(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         missingKeys.forEach { mk ->
-                                            val short = FARMER_DOC_TEMPLATES.find { it.key == mk }?.shortLabel ?: mk
+                                            val shortRes = FARMER_DOC_TEMPLATES.find { it.key == mk }?.shortLabelRes
+                                            val short = if (shortRes != null) stringResource(shortRes) else mk
                                             Surface(
                                                 onClick = { selectedDocKey = mk },
                                                 shape = RoundedCornerShape(8.dp),
                                                 color = colors.surfaceVariant,
                                             ) {
                                                 Text(
-                                                    text = "+ Upload $short",
+                                                    text = stringResource(R.string.farmer_upload_missing, short),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = colors.primary,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -705,11 +722,11 @@ fun FarmerProfileTab(
             item {
                 Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
                     Column {
-                        FarmerActionRow(Icons.Filled.QrCodeScanner, "Verify Plant Passport QR", onOpenPassportVerify)
+                        FarmerActionRow(Icons.Filled.QrCodeScanner, stringResource(R.string.farmer_tool_passport_qr), onOpenPassportVerify)
                         HorizontalDivider(color = colors.outlineVariant)
-                        FarmerActionRow(Icons.Filled.CameraAlt, "AI Plant Health Scan", onOpenPlantScan)
+                        FarmerActionRow(Icons.Filled.CameraAlt, stringResource(R.string.farmer_tool_plant_scan), onOpenPlantScan)
                         HorizontalDivider(color = colors.outlineVariant)
-                        FarmerActionRow(Icons.Filled.AccountBalance, "Farmer Welfare & Agriculture Schemes", onOpenSchemes)
+                        FarmerActionRow(Icons.Filled.AccountBalance, stringResource(R.string.farmer_tool_schemes), onOpenSchemes)
                     }
                 }
             }
@@ -720,13 +737,13 @@ fun FarmerProfileTab(
                     Column {
                         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Icon(Icons.Filled.Language, null, tint = colors.primary)
-                            Text("Language", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            Text(stringResource(R.string.language_label), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                             LanguagePickerButton(currentLanguage = currentLanguage, onSelectLanguage = onSelectLanguage)
                         }
                         HorizontalDivider(color = colors.outlineVariant)
                         if (!state.emailVerified && state.email.isNotBlank()) {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Email not verified yet", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Color(0xFF8C5A00))
+                                Text(stringResource(R.string.farmer_email_not_verified), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Color(0xFF8C5A00))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     Button(
                                         onClick = onSendEmailVerification,
@@ -735,23 +752,23 @@ fun FarmerProfileTab(
                                         modifier = Modifier.weight(1f).heightIn(min = 42.dp),
                                     ) {
                                         if (state.sendingVerificationLink) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
-                                        else Text("Send verify link", maxLines = 1)
+                                        else Text(stringResource(R.string.farmer_send_verify_link), maxLines = 1)
                                     }
                                     OutlinedButton(
                                         onClick = onRefreshEmailVerification,
                                         enabled = state.isOnline,
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.heightIn(min = 42.dp),
-                                    ) { Text("Check") }
+                                    ) { Text(stringResource(R.string.farmer_check_verify)) }
                                 }
                             }
                             HorizontalDivider(color = colors.outlineVariant)
                         }
-                        FarmerActionRow(Icons.Filled.Email, "Change email") { showChangeEmail = true }
+                        FarmerActionRow(Icons.Filled.Email, stringResource(R.string.change_email)) { showChangeEmail = true }
                         HorizontalDivider(color = colors.outlineVariant)
-                        FarmerActionRow(Icons.Filled.Lock, "Change password / reset link") { showChangePassword = true }
+                        FarmerActionRow(Icons.Filled.Lock, stringResource(R.string.farmer_change_password_reset)) { showChangePassword = true }
                         HorizontalDivider(color = colors.outlineVariant)
-                        FarmerActionRow(Icons.Filled.PrivacyTip, "Privacy, Data Export & Delete Account", onOpenPrivacyAccount)
+                        FarmerActionRow(Icons.Filled.PrivacyTip, stringResource(R.string.privacy_export_delete), onOpenPrivacyAccount)
                     }
                 }
             }
@@ -766,7 +783,7 @@ fun FarmerProfileTab(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Logout, null, modifier = Modifier.size(18.dp))
-                    Text("  Log out", fontWeight = FontWeight.Bold)
+                    Text("  ${stringResource(R.string.log_out)}", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -775,9 +792,9 @@ fun FarmerProfileTab(
     confirmRemoveDoc?.let { doc ->
         AlertDialog(
             onDismissRequest = { confirmRemoveDoc = null },
-            title = { Text("Remove ${doc.label}?") },
-            text = { Text("This removes ${doc.fileName} from your scheme documents checklist.") },
-            dismissButton = { TextButton(onClick = { confirmRemoveDoc = null }) { Text("Cancel") } },
+            title = { Text(stringResource(R.string.farmer_remove_doc_title, doc.label)) },
+            text = { Text(stringResource(R.string.farmer_remove_doc_body, doc.fileName)) },
+            dismissButton = { TextButton(onClick = { confirmRemoveDoc = null }) { Text(stringResource(R.string.cancel)) } },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -785,7 +802,7 @@ fun FarmerProfileTab(
                         onRemoveDocument(doc.id)
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
-                ) { Text("Remove", fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.btn_remove), fontWeight = FontWeight.Bold) }
             },
         )
     }
@@ -796,16 +813,16 @@ fun FarmerProfileTab(
         var err by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { if (!state.profileSaving) showEditProfile = false },
-            title = { Text("Edit Farmer Profile") },
+            title = { Text(stringResource(R.string.farmer_edit_profile_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AppTextField(value = nameInput, onValueChange = { nameInput = it; err = null }, label = "Full name")
-                    AppTextField(value = phoneInput, onValueChange = { phoneInput = it; err = null }, label = "Phone number")
+                    AppTextField(value = nameInput, onValueChange = { nameInput = it; err = null }, label = stringResource(R.string.name_label))
+                    AppTextField(value = phoneInput, onValueChange = { phoneInput = it; err = null }, label = stringResource(R.string.phone_label))
                     err?.let { Text(it, color = colors.error, style = MaterialTheme.typography.bodySmall) }
                 }
             },
             dismissButton = {
-                TextButton(enabled = !state.profileSaving, onClick = { showEditProfile = false }) { Text("Cancel") }
+                TextButton(enabled = !state.profileSaving, onClick = { showEditProfile = false }) { Text(stringResource(R.string.cancel)) }
             },
             confirmButton = {
                 TextButton(
@@ -819,7 +836,7 @@ fun FarmerProfileTab(
                         )
                     },
                 ) {
-                    Text(if (state.profileSaving) "Saving…" else "Save", fontWeight = FontWeight.Bold)
+                    Text(stringResource(if (state.profileSaving) R.string.btn_saving else R.string.btn_save), fontWeight = FontWeight.Bold)
                 }
             },
         )
@@ -827,7 +844,7 @@ fun FarmerProfileTab(
 
     infoMsg?.let { (t, m) ->
         AlertDialog(onDismissRequest = { infoMsg = null }, title = { Text(t) }, text = { Text(m) }, confirmButton = {
-            TextButton(onClick = { infoMsg = null }) { Text("OK") }
+            TextButton(onClick = { infoMsg = null }) { Text(stringResource(R.string.btn_ok)) }
         })
     }
 
@@ -839,28 +856,28 @@ fun FarmerProfileTab(
         val emailValid = newEmail.trim().contains("@") && newEmail.trim().contains(".")
         AlertDialog(
             onDismissRequest = { if (!busy) showChangeEmail = false },
-            title = { Text("Change Email") },
+            title = { Text(stringResource(R.string.farmer_change_email_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("A verification link will be sent to your new email address to confirm the change.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    AppTextField(value = newEmail, onValueChange = { newEmail = it; err = null }, label = "New email address")
-                    AppTextField(value = pwd, onValueChange = { pwd = it; err = null }, label = "Current password", isPassword = true)
+                    Text(stringResource(R.string.farmer_change_email_desc), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    AppTextField(value = newEmail, onValueChange = { newEmail = it; err = null }, label = stringResource(R.string.new_email_label))
+                    AppTextField(value = pwd, onValueChange = { pwd = it; err = null }, label = stringResource(R.string.current_password_label), isPassword = true)
                     err?.let { Text(it, color = colors.error, style = MaterialTheme.typography.bodySmall) }
                 }
             },
-            dismissButton = { TextButton(enabled = !busy, onClick = { showChangeEmail = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { showChangeEmail = false }) { Text(stringResource(R.string.cancel)) } },
             confirmButton = {
                 TextButton(enabled = !busy && emailValid && pwd.isNotBlank(), onClick = {
                     scope.launch {
                         busy = true
                         err = null
                         when (val res = onChangeEmail(pwd, newEmail.trim())) {
-                            is ApiResult.Success -> { showChangeEmail = false; infoMsg = "Verification link sent" to res.data }
+                            is ApiResult.Success -> { showChangeEmail = false; infoMsg = context.getString(R.string.farmer_verify_link_sent_title) to res.data }
                             is ApiResult.Error -> err = res.message
                         }
                         busy = false
                     }
-                }) { Text(if (busy) "Sending…" else "Send link", fontWeight = FontWeight.Bold) }
+                }) { Text(stringResource(if (busy) R.string.farmer_sending else R.string.farmer_send_link), fontWeight = FontWeight.Bold) }
             },
         )
     }
@@ -874,34 +891,34 @@ fun FarmerProfileTab(
         val matches = newPwd.length >= 8 && newPwd == confirmPwd
         AlertDialog(
             onDismissRequest = { if (!busy) showChangePassword = false },
-            title = { Text("Change Password") },
+            title = { Text(stringResource(R.string.farmer_change_password_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppTextField(value = curPwd, onValueChange = { curPwd = it; err = null }, label = "Current password", isPassword = true)
-                    AppTextField(value = newPwd, onValueChange = { newPwd = it; err = null }, label = "New password (8+ chars)", isPassword = true)
-                    AppTextField(value = confirmPwd, onValueChange = { confirmPwd = it; err = null }, label = "Confirm new password", isPassword = true)
+                    AppTextField(value = curPwd, onValueChange = { curPwd = it; err = null }, label = stringResource(R.string.current_password_label), isPassword = true)
+                    AppTextField(value = newPwd, onValueChange = { newPwd = it; err = null }, label = stringResource(R.string.new_password_label), isPassword = true)
+                    AppTextField(value = confirmPwd, onValueChange = { confirmPwd = it; err = null }, label = stringResource(R.string.farmer_confirm_new_password), isPassword = true)
                     if (confirmPwd.isNotBlank() && newPwd != confirmPwd) {
-                        Text("Passwords do not match.", color = colors.error, style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.err_password_match), color = colors.error, style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(enabled = !busy && state.email.isNotBlank(), onClick = { showChangePassword = false; onSendReset(state.email) }) {
-                        Text("Or send reset link to ${state.email}")
+                        Text(stringResource(R.string.farmer_or_send_reset_to, state.email))
                     }
                     err?.let { Text(it, color = colors.error, style = MaterialTheme.typography.bodySmall) }
                 }
             },
-            dismissButton = { TextButton(enabled = !busy, onClick = { showChangePassword = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { showChangePassword = false }) { Text(stringResource(R.string.cancel)) } },
             confirmButton = {
                 TextButton(enabled = !busy && curPwd.isNotBlank() && matches, onClick = {
                     scope.launch {
                         busy = true
                         err = null
                         when (val res = onChangePassword(curPwd, newPwd)) {
-                            is ApiResult.Success -> { showChangePassword = false; infoMsg = "Password updated" to res.data }
+                            is ApiResult.Success -> { showChangePassword = false; infoMsg = context.getString(R.string.farmer_password_updated_title) to res.data }
                             is ApiResult.Error -> err = res.message
                         }
                         busy = false
                     }
-                }) { Text(if (busy) "Saving…" else "Save", fontWeight = FontWeight.Bold) }
+                }) { Text(stringResource(if (busy) R.string.btn_saving else R.string.btn_save), fontWeight = FontWeight.Bold) }
             },
         )
     }
@@ -953,8 +970,8 @@ fun PassportTrustSheet(
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Plant Passport Verification", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-            AppTextField(value = tokenInput, onValueChange = { tokenInput = it; err = null }, label = "Enter passport code or URL")
+            Text(stringResource(R.string.farmer_passport_title), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+            AppTextField(value = tokenInput, onValueChange = { tokenInput = it; err = null }, label = stringResource(R.string.farmer_passport_hint))
             Button(
                 enabled = !loading && tokenInput.isNotBlank(),
                 onClick = {
@@ -968,7 +985,7 @@ fun PassportTrustSheet(
                     }
                 },
                 modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) { Text(if (loading) "Verifying chain…" else "Verify Traceability") }
+            ) { Text(stringResource(if (loading) R.string.farmer_passport_verifying else R.string.farmer_passport_verify_btn)) }
 
             err?.let { Text(it, color = colors.error, style = MaterialTheme.typography.bodySmall) }
 
@@ -989,18 +1006,24 @@ fun PassportTrustSheet(
                                 modifier = Modifier.size(28.dp),
                             )
                             Text(
-                                text = when {
-                                    r.revoked -> "REVOKED — Do Not Accept"
-                                    ok -> "VERIFIED PLANT PASSPORT"
-                                    else -> "VERIFICATION FAILED"
-                                },
+                                text = stringResource(
+                                    when {
+                                        r.revoked -> R.string.farmer_passport_revoked
+                                        ok -> R.string.farmer_passport_verified
+                                        else -> R.string.farmer_passport_failed
+                                    },
+                                ),
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                                 color = if (ok) EmeraldPrimary else ErrorLight,
                             )
                         }
                         Text("${r.crop}${if (r.variety.isNotBlank()) " · ${r.variety}" else ""} (${r.grade})", style = MaterialTheme.typography.titleSmall)
-                        Text("Nursery: ${r.nurseryName} · ${r.plantCount} plants · Sown ${r.sowingDate.ifBlank { "—" }}", style = MaterialTheme.typography.bodySmall)
-                        Text("Hash chain: ${if (r.chainVerified) "SHA-256 chain intact" else "Unverified"} · ${r.message}", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            stringResource(R.string.farmer_passport_nursery_line, r.nurseryName, r.plantCount, r.sowingDate.ifBlank { "—" }),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        val chainText = stringResource(if (r.chainVerified) R.string.farmer_passport_chain_ok else R.string.farmer_passport_chain_unverified)
+                        Text("$chainText · ${r.message}", style = MaterialTheme.typography.labelSmall)
                         if (ok && tokenInput.isNotBlank()) {
                             OutlinedButton(
                                 onClick = {
@@ -1012,7 +1035,7 @@ fun PassportTrustSheet(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Icon(Icons.Filled.Share, null, Modifier.size(16.dp))
-                                Text("  Share Verified Passport on WhatsApp")
+                                Text("  ${stringResource(R.string.farmer_passport_share_wa)}")
                             }
                         }
                     }

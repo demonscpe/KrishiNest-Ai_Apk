@@ -127,6 +127,8 @@ data class MarketplaceOrder(
     val invoiceNumber: String = "",
     val nurseryContact: String = "",
     val updatedAt: String = createdAt,
+    val farmerUnread: Int = 0,
+    val nurseryName: String = "",
 )
 
 data class MyListing(
@@ -153,6 +155,9 @@ data class MyListing(
     val reviewCount: Int = 0,
     val createdAt: String = "",
     val updatedAt: String = "",
+    val farmerUnread: Int = 0,
+    val nurseryName: String = "",
+    val rejectionReason: String = "",
 )
 
 data class PlantRequestProgressUpdate(
@@ -176,6 +181,9 @@ data class PlantRequestItem(
     val updates: List<PlantRequestProgressUpdate> = emptyList(),
     val createdAt: String = "",
     val updatedAt: String = "",
+    val farmerUnread: Int = 0,
+    val nurseryName: String = "",
+    val rejectionReason: String = "",
 )
 
 data class NurseryReviewItem(

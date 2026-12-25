@@ -54,7 +54,19 @@ class FarmerBackendService(
         val source: String,
         val stage: String?,
         val notes: String,
+        val aliveCount: Int? = null,
+        val survivalPercent: Double? = null,
+        val lastSurvivalLog: String? = null,
+        val lastGrowthUpdate: String? = null,
+        val updatedAt: String = "",
         val revision: Int = 1,
+    )
+
+    data class CropHistoryItem(
+        val id: String,
+        val changedAt: String,
+        val summary: String,
+        val timelineEntryId: String? = null,
     )
 
     data class CropTimelineItem(
@@ -183,8 +195,26 @@ class FarmerBackendService(
         return http.request("POST", "/farmer/plots", token, body) { _ -> }
     }
 
-    suspend fun deletePlot(token: String, plotId: String): ApiResult<Unit> =
-        http.request("DELETE", "/farmer/plots/$plotId", token) { _ -> }
+    suspend fun updatePlot(
+        token: String,
+        plotId: String,
+        landId: String,
+        name: String,
+        area: Double,
+        unit: String,
+        revision: Int,
+    ): ApiResult<Unit> {
+        val body = JSONObject()
+            .put("land_id", landId)
+            .put("name", name.trim())
+            .put("area", area)
+            .put("unit", unit)
+            .put("revision", revision.coerceAtLeast(1))
+        return http.request("PUT", "/farmer/plots/$plotId", token, body) { _ -> }
+    }
+
+    suspend fun deletePlot(token: String, plotId: String, revision: Int): ApiResult<Unit> =
+        http.request("DELETE", "/farmer/plots/$plotId?revision=${revision.coerceAtLeast(1)}", token) { _ -> }
 
     suspend fun listCrops(token: String): ApiResult<List<FarmerCropData>> =
         http.request("GET", "/farmer/crops", token) { text ->
@@ -207,6 +237,11 @@ class FarmerBackendService(
                     source = c.optString("source", "own seed"),
                     stage = c.strOrNull("stage"),
                     notes = c.optString("notes", ""),
+                    aliveCount = if (c.has("alive_count") && !c.isNull("alive_count")) c.optInt("alive_count") else null,
+                    survivalPercent = if (c.has("survival_percent") && !c.isNull("survival_percent")) c.optDouble("survival_percent") else null,
+                    lastSurvivalLog = c.strOrNull("last_survival_log"),
+                    lastGrowthUpdate = c.strOrNull("last_growth_update"),
+                    updatedAt = c.optString("updated_at", ""),
                     revision = c.optInt("revision", 1),
                 )
             }
@@ -225,26 +260,119 @@ class FarmerBackendService(
         unit: String,
         source: String,
         notes: String,
+        stage: String? = null,
     ): ApiResult<Unit> {
+        val safeExpected = if (status == "Planned") {
+            expectedDate?.takeIf { it.isNotBlank() } ?: java.time.LocalDate.now().plusDays(14).toString()
+        } else null
+        val safePlanting = if (status != "Planned") {
+            plantingDate?.takeIf { it.isNotBlank() } ?: java.time.LocalDate.now().toString()
+        } else null
+        val resolvedStage = when {
+            status in setOf("Harvested", "Failed/Removed") -> "Completed"
+            !stage.isNullOrBlank() -> stage
+            else -> null
+        }
         val body = JSONObject()
             .put("land_id", landId)
             .put("plot_id", plotId)
             .put("crop", crop.trim())
             .put("variety", variety.trim())
             .put("status", status)
-            .put("planting_date", if (status == "Planned") JSONObject.NULL else (plantingDate ?: JSONObject.NULL))
-            .put("expected_date", if (status == "Planned") (expectedDate ?: JSONObject.NULL) else JSONObject.NULL)
+            .put("planting_date", safePlanting ?: JSONObject.NULL)
+            .put("expected_date", safeExpected ?: JSONObject.NULL)
             .put("quantity", quantity.coerceAtLeast(1))
             .put("unit", unit)
             .put("source", source)
-            .put("stage", if (status in setOf("Harvested", "Failed/Removed")) "Completed" else JSONObject.NULL)
+            .put("stage", resolvedStage ?: JSONObject.NULL)
             .put("notes", notes.trim())
             .put("revision", 1)
         return http.request("POST", "/farmer/crops", token, body) { _ -> }
     }
 
-    suspend fun deleteCrop(token: String, cropId: String): ApiResult<Unit> =
-        http.request("DELETE", "/farmer/crops/$cropId", token) { _ -> }
+    suspend fun updateCrop(
+        token: String,
+        cropId: String,
+        landId: String,
+        plotId: String,
+        crop: String,
+        variety: String,
+        status: String,
+        plantingDate: String?,
+        expectedDate: String?,
+        quantity: Int,
+        unit: String,
+        source: String,
+        stage: String?,
+        notes: String,
+        revision: Int,
+    ): ApiResult<Unit> {
+        val safeExpected = if (status == "Planned") {
+            expectedDate?.takeIf { it.isNotBlank() } ?: java.time.LocalDate.now().plusDays(14).toString()
+        } else null
+        val safePlanting = if (status != "Planned") {
+            plantingDate?.takeIf { it.isNotBlank() } ?: java.time.LocalDate.now().toString()
+        } else null
+        val resolvedStage = when {
+            status in setOf("Harvested", "Failed/Removed") -> "Completed"
+            !stage.isNullOrBlank() -> stage
+            else -> null
+        }
+        val body = JSONObject()
+            .put("land_id", landId)
+            .put("plot_id", plotId)
+            .put("crop", crop.trim())
+            .put("variety", variety.trim())
+            .put("status", status)
+            .put("planting_date", safePlanting ?: JSONObject.NULL)
+            .put("expected_date", safeExpected ?: JSONObject.NULL)
+            .put("quantity", quantity.coerceAtLeast(1))
+            .put("unit", unit)
+            .put("source", source)
+            .put("stage", resolvedStage ?: JSONObject.NULL)
+            .put("notes", notes.trim())
+            .put("revision", revision.coerceAtLeast(1))
+        return http.request("PUT", "/farmer/crops/$cropId", token, body) { _ -> }
+    }
+
+    suspend fun deleteCrop(token: String, cropId: String, revision: Int): ApiResult<Unit> =
+        http.request("DELETE", "/farmer/crops/$cropId?revision=${revision.coerceAtLeast(1)}", token) { _ -> }
+
+    suspend fun listCropHistory(token: String, cropId: String): ApiResult<List<CropHistoryItem>> =
+        http.request("GET", "/farmer/crops/$cropId/history", token) { text ->
+            val arr = BackendHttpClient.parseArray(text)
+            List(arr.length()) { i ->
+                val h = arr.getJSONObject(i)
+                val prev = h.optJSONObject("previous")
+                val curr = h.optJSONObject("current")
+                val parts = mutableListOf<String>()
+                if (prev == null) {
+                    parts.add("Created (${curr?.optString("status", "")})")
+                } else {
+                    val ps = prev.optString("status")
+                    val cs = curr?.optString("status").orEmpty()
+                    if (ps != cs && cs.isNotBlank()) parts.add("Status: $ps → $cs")
+                    val pg = prev.optString("stage")
+                    val cg = curr?.optString("stage").orEmpty()
+                    if (pg != cg && cg.isNotBlank() && cg != "null") parts.add("Stage → $cg")
+                    val pq = prev.optInt("quantity", 0)
+                    val cq = curr?.optInt("quantity", 0) ?: 0
+                    if (pq != cq) parts.add("Qty: $pq → $cq")
+                    if (curr?.has("deleted_at") == true && !curr.isNull("deleted_at")) parts.add("Deleted")
+                    val pa = if (prev.has("alive_count") && !prev.isNull("alive_count")) prev.optInt("alive_count") else null
+                    val ca = if (curr?.has("alive_count") == true && !curr.isNull("alive_count")) curr.optInt("alive_count") else null
+                    if (pa != ca && ca != null) parts.add("Alive: $ca")
+                    if (parts.isEmpty() && h.optString("timeline_entry").isNotBlank()) parts.add("Timeline observation logged")
+                    if (parts.isEmpty()) parts.add("Updated details")
+                }
+                CropHistoryItem(
+                    id = h.optString("id"),
+                    changedAt = h.optString("changed_at", ""),
+                    summary = parts.joinToString(" · "),
+                    timelineEntryId = h.optString("timeline_entry").takeIf { it.isNotBlank() && it != "null" },
+                )
+            }.sortedByDescending { it.changedAt }
+        }
 
     suspend fun listCropTimeline(token: String, cropId: String): ApiResult<List<CropTimelineItem>> =
         http.request("GET", "/farmer/crops/$cropId/timeline", token) { text ->
@@ -259,7 +387,7 @@ class FarmerBackendService(
                     aliveCount = if (e.has("alive_count") && !e.isNull("alive_count")) e.optInt("alive_count") else null,
                     healthStatus = e.optString("health_status").takeIf { it.isNotBlank() && it != "null" },
                 )
-            }
+            }.sortedByDescending { it.date }
         }
 
     suspend fun addCropTimeline(
@@ -270,6 +398,7 @@ class FarmerBackendService(
         notes: String,
         aliveCount: Int?,
         healthStatus: String?,
+        revision: Int,
     ): ApiResult<Unit> {
         val body = JSONObject()
             .put("kind", kind)
@@ -278,7 +407,7 @@ class FarmerBackendService(
             .put("photo_file_ids", JSONArray())
             .put("alive_count", if (kind == "survival" && aliveCount != null) aliveCount else JSONObject.NULL)
             .put("health_status", if (kind == "survival" && !healthStatus.isNullOrBlank()) healthStatus else JSONObject.NULL)
-            .put("revision", 1)
+            .put("revision", revision.coerceAtLeast(1))
         return http.request("POST", "/farmer/crops/$cropId/timeline", token, body) { _ -> }
     }
 
@@ -364,12 +493,40 @@ class FarmerBackendService(
         }
     }
 
-    suspend fun payOrderWithDemoUpi(token: String, orderId: String, upiId: String): ApiResult<String> {
+    suspend fun payOrderWithDemoUpi(
+        token: String,
+        orderId: String,
+        upiId: String,
+        mpin: String = "1234",
+    ): ApiResult<String> = payOrderDemo(
+        token = token,
+        orderId = orderId,
+        method = "upi",
+        instrument = JSONObject().put("upi_id", upiId.trim()).put("app", "UPI"),
+        mpin = mpin.trim().ifBlank { "1234" },
+    )
+
+    /**
+     * Full multi-method demo payment flow matching backend payments_demo.py:
+     * - upi:        instrument={upi_id, app} -> authorize(step="mpin", value=mpin)
+     * - netbanking: instrument={bank_name}   -> authorize(step="bank_login", user_id, password) -> authorize(step="otp", value=otp)
+     * - card:       instrument={card_number, card_holder, expiry, cvv} -> authorize(step="otp", value=otp)
+     */
+    suspend fun payOrderDemo(
+        token: String,
+        orderId: String,
+        method: String,
+        instrument: JSONObject,
+        mpin: String = "",
+        bankUserId: String = "",
+        bankPassword: String = "",
+        otp: String = "",
+    ): ApiResult<String> {
         val reqId = UUID.randomUUID().toString().replace("-", "")
         val startBody = JSONObject()
             .put("request_id", reqId)
-            .put("method", "upi")
-            .put("instrument", JSONObject().put("upi_id", upiId.trim()).put("app", "UPI"))
+            .put("method", method)
+            .put("instrument", instrument)
         val startRes = http.request("POST", "/marketplace/orders/$orderId/payments/start", token, startBody) { text ->
             val obj = JSONObject(text)
             obj.optString("attempt_id") to obj.optString("auth_step", "mpin")
@@ -378,11 +535,37 @@ class FarmerBackendService(
             is ApiResult.Success -> startRes.data
             is ApiResult.Error -> return startRes
         }
+
+        if (method == "netbanking" && step == "bank_login") {
+            val loginBody = JSONObject()
+                .put("step", "bank_login")
+                .put("user_id", bankUserId.trim())
+                .put("password", bankPassword)
+            val loginRes = http.request("POST", "/marketplace/orders/$orderId/payments/$attemptId/authorize", token, loginBody) { text ->
+                JSONObject(text).optString("next_step", "otp")
+            }
+            val nextStep = when (loginRes) {
+                is ApiResult.Success -> loginRes.data
+                is ApiResult.Error -> return loginRes
+            }
+            val otpBody = JSONObject().put("step", nextStep).put("value", otp.trim())
+            return http.request("POST", "/marketplace/orders/$orderId/payments/$attemptId/authorize", token, otpBody) { text ->
+                val obj = JSONObject(text)
+                obj.optString("payment_reference").ifBlank { obj.optString("payment_status", "paid") }
+            }
+        }
+
+        val authValue = when (step) {
+            "mpin" -> mpin.trim()
+            "otp" -> otp.trim()
+            else -> mpin.trim()
+        }
         val authBody = JSONObject()
             .put("step", step)
-            .put("value", "1234")
+            .put("value", authValue)
         return http.request("POST", "/marketplace/orders/$orderId/payments/$attemptId/authorize", token, authBody) { text ->
-            JSONObject(text).optString("status", "paid")
+            val obj = JSONObject(text)
+            obj.optString("payment_reference").ifBlank { obj.optString("payment_status", "paid") }
         }
     }
 

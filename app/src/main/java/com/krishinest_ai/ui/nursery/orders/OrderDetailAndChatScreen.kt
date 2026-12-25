@@ -664,6 +664,7 @@ fun ThreadChatScreen(
     onSendMessage: suspend (Boolean, String, String, List<String>) -> ApiResult<ThreadMessageItem>,
     onUploadPhoto: suspend (String, String, ByteArray) -> ApiResult<String>,
     onBack: () -> Unit,
+    myRole: String = "nursery",
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -672,14 +673,23 @@ fun ThreadChatScreen(
     var messages by remember { mutableStateOf<List<ThreadMessageItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
+    var uploadingPhoto by remember { mutableStateOf(false) }
     var inputText by remember { mutableStateOf("") }
     var attachedPhotoIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
     BackHandler(onBack = onBack)
 
-    LaunchedEffect(threadId) {
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.lastIndex)
+        }
+    }
+
+    suspend fun reloadMessages() {
         loading = true
+        error = null
         when (val res = onLoadMessages(isPlantRequest, threadId)) {
             is ApiResult.Success -> messages = res.data
             is ApiResult.Error -> error = res.message
@@ -687,40 +697,85 @@ fun ThreadChatScreen(
         loading = false
     }
 
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    LaunchedEffect(threadId) { reloadMessages() }
+
+    fun handlePickedPhoto(uri: Uri?) {
+        if (uri == null) return
         scope.launch {
-            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
-            val name = runCatching {
-                context.contentResolver.query(uri, null, null, null, null)?.use { c ->
-                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (c.moveToFirst() && idx >= 0) c.getString(idx) else "chat.jpg"
-                }
-            }.getOrNull() ?: "chat.jpg"
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            if (bytes != null && bytes.isNotEmpty()) {
-                when (val res = onUploadPhoto(name, mime, bytes)) {
-                    is ApiResult.Success -> attachedPhotoIds = (attachedPhotoIds + res.data).distinct().take(4)
-                    is ApiResult.Error -> error = res.message
-                }
+            uploadingPhoto = true
+            error = null
+            val payload = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val raw = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                    if (raw.isEmpty()) return@runCatching null
+                    val decoded = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size)
+                    if (decoded == null) {
+                        val mime = context.contentResolver.getType(uri)?.substringBefore(';') ?: "image/jpeg"
+                        if (mime in setOf("image/jpeg", "image/png", "image/webp")) Triple("chat.jpg", mime, raw) else null
+                    } else {
+                        val maxSide = maxOf(decoded.width, decoded.height)
+                        val scaled = if (maxSide > 1280) {
+                            val ratio = 1280f / maxSide
+                            android.graphics.Bitmap.createScaledBitmap(
+                                decoded,
+                                (decoded.width * ratio).toInt().coerceAtLeast(1),
+                                (decoded.height * ratio).toInt().coerceAtLeast(1),
+                                true,
+                            )
+                        } else decoded
+                        val out = java.io.ByteArrayOutputStream()
+                        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+                        if (scaled !== decoded) decoded.recycle()
+                        Triple("chat_${System.currentTimeMillis()}.jpg", "image/jpeg", out.toByteArray())
+                    }
+                }.getOrNull()
             }
+            if (payload == null || payload.third.isEmpty()) {
+                error = "Could not read selected image. Try a JPG, PNG or WebP photo."
+                uploadingPhoto = false
+                return@launch
+            }
+            when (val res = onUploadPhoto(payload.first, payload.second, payload.third)) {
+                is ApiResult.Success -> attachedPhotoIds = (attachedPhotoIds + res.data).distinct().take(4)
+                is ApiResult.Error -> error = res.message
+            }
+            uploadingPhoto = false
         }
+    }
+
+    val photoVisualPicker = rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+    ) { uri -> handlePickedPhoto(uri) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        handlePickedPhoto(uri)
     }
 
     Column(modifier = Modifier.fillMaxSize().background(colors.background).imePadding()) {
         Surface(color = colors.background, shadowElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
-            Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                Column {
-                    Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                    Text(subtitle, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            Row(
+                modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    Column {
+                        Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(subtitle, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    }
+                }
+                TextButton(enabled = !loading, onClick = { scope.launch { reloadMessages() } }) {
+                    Text("Refresh")
                 }
             }
         }
 
         error?.let {
             Surface(color = colors.errorContainer, modifier = Modifier.fillMaxWidth().padding(8.dp), shape = RoundedCornerShape(10.dp)) {
-                Text(it, color = colors.onErrorContainer, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(it, color = colors.onErrorContainer, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { error = null }) { Text("OK", color = colors.error) }
+                }
             }
         }
 
@@ -728,26 +783,40 @@ fun ThreadChatScreen(
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (messages.isEmpty()) {
-                    item { Text("No messages yet. Say hello to $subtitle!", color = colors.onSurfaceVariant) }
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
+                            Text("No messages yet. Say hello to start chatting!", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                 } else {
                     items(messages, key = { it.id }) { m ->
-                        val mine = m.senderRole == "nursery"
+                        val mine = m.senderRole.equals(myRole, ignoreCase = true)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
                             Surface(
                                 color = if (mine) colors.primary else colors.surfaceVariant,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.widthIn(max = 280.dp),
+                                shape = RoundedCornerShape(
+                                    topStart = 18.dp,
+                                    topEnd = 18.dp,
+                                    bottomStart = if (mine) 18.dp else 4.dp,
+                                    bottomEnd = if (mine) 4.dp else 18.dp,
+                                ),
+                                modifier = Modifier.widthIn(max = 290.dp),
                             ) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(m.senderLabel, style = MaterialTheme.typography.labelSmall, color = if (mine) colors.onPrimary.copy(alpha = 0.8f) else colors.primary)
+                                Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        text = if (mine) "You" else m.senderLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (mine) colors.onPrimary.copy(alpha = 0.85f) else colors.primary,
+                                    )
                                     if (m.body.isNotBlank()) Text(m.body, style = MaterialTheme.typography.bodyMedium, color = if (mine) colors.onPrimary else colors.onSurface)
                                     if (m.photoFileIds.isNotEmpty()) {
-                                        Text("${m.photoFileIds.size} photo attached", style = MaterialTheme.typography.labelSmall, color = if (mine) colors.onPrimary else colors.primary)
+                                        Text("${m.photoFileIds.size} photo(s) attached", style = MaterialTheme.typography.labelSmall, color = if (mine) colors.onPrimary.copy(alpha = 0.9f) else colors.primary)
                                     }
                                     Text(m.createdAt.take(16).replace("T", " "), style = MaterialTheme.typography.labelSmall, color = if (mine) colors.onPrimary.copy(alpha = 0.7f) else colors.onSurfaceVariant)
                                 }
@@ -758,19 +827,74 @@ fun ThreadChatScreen(
             }
         }
 
-        Surface(color = colors.surface, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                if (attachedPhotoIds.isNotEmpty()) {
-                    Text("${attachedPhotoIds.size} photo ready to send", style = MaterialTheme.typography.labelSmall, color = colors.primary, modifier = Modifier.padding(bottom = 4.dp))
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    IconButton(onClick = { runCatching { photoPicker.launch("image/*") } }) {
-                        Icon(Icons.Filled.AttachFile, "Attach photo")
+        Surface(color = colors.surface, shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp)) {
+                if (attachedPhotoIds.isNotEmpty() || uploadingPhoto) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (uploadingPhoto) {
+                            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                            Text("Uploading photo…", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                        } else {
+                            Text("${attachedPhotoIds.size}/4 photo(s) attached", style = MaterialTheme.typography.labelSmall, color = colors.primary, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { attachedPhotoIds = emptyList() }) { Text("Clear") }
+                        }
                     }
-                    AppTextField(value = inputText, onValueChange = { inputText = it; error = null }, label = "Write a message…", modifier = Modifier.weight(1f))
-                    Surface(color = colors.primary, shape = CircleShape) {
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        color = colors.surfaceVariant.copy(alpha = 0.65f),
+                        shape = CircleShape,
+                        modifier = Modifier.size(44.dp),
+                    ) {
                         IconButton(
-                            enabled = !sending && (inputText.isNotBlank() || attachedPhotoIds.isNotEmpty()),
+                            enabled = !uploadingPhoto && attachedPhotoIds.size < 4,
+                            onClick = {
+                                val ok = runCatching {
+                                    photoVisualPicker.launch(
+                                        androidx.activity.result.PickVisualMediaRequest(
+                                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                        ),
+                                    )
+                                }.isSuccess
+                                if (!ok) {
+                                    runCatching { photoPicker.launch("image/*") }.onFailure {
+                                        error = "No photo picker available on this device."
+                                    }
+                                }
+                            },
+                        ) {
+                            Icon(Icons.Filled.AttachFile, "Attach photo", tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = inputText,
+                        onValueChange = { inputText = it; error = null },
+                        placeholder = { Text("Write a message…", style = MaterialTheme.typography.bodyMedium) },
+                        maxLines = 4,
+                        shape = RoundedCornerShape(24.dp),
+                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = colors.primary,
+                            unfocusedBorderColor = colors.outlineVariant,
+                            focusedContainerColor = colors.background,
+                            unfocusedContainerColor = colors.background,
+                        ),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    )
+                    Surface(
+                        color = if (!sending && !uploadingPhoto && (inputText.isNotBlank() || attachedPhotoIds.isNotEmpty())) colors.primary else colors.surfaceVariant,
+                        shape = CircleShape,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        IconButton(
+                            enabled = !sending && !uploadingPhoto && (inputText.isNotBlank() || attachedPhotoIds.isNotEmpty()),
                             onClick = {
                                 val text = inputText.trim()
                                 val photos = attachedPhotoIds
@@ -789,7 +913,12 @@ fun ThreadChatScreen(
                             },
                         ) {
                             if (sending) CircularProgressIndicator(Modifier.size(18.dp), color = colors.onPrimary, strokeWidth = 2.dp)
-                            else Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = colors.onPrimary)
+                            else Icon(
+                                Icons.AutoMirrored.Filled.Send,
+                                "Send",
+                                tint = if (inputText.isNotBlank() || attachedPhotoIds.isNotEmpty()) colors.onPrimary else colors.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
                 }
