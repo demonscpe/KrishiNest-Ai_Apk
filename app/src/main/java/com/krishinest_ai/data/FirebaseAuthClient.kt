@@ -96,6 +96,30 @@ class FirebaseAuthClient(
         }
     }
 
+    suspend fun sendEmailVerification(): ApiResult<String> {
+        val user = auth.currentUser ?: return ApiResult.Error("Please sign in again.")
+        return try {
+            user.sendEmailVerification().awaitTask()
+            val email = user.email.orEmpty()
+            ApiResult.Success(
+                if (email.isNotBlank()) "Verification link sent to $email. Check your inbox."
+                else "Verification link sent. Check your inbox.",
+            )
+        } catch (e: Exception) {
+            mapFirebaseError(e, isSignIn = false)
+        }
+    }
+
+    suspend fun reloadEmailVerified(): ApiResult<Boolean> {
+        val user = auth.currentUser ?: return ApiResult.Error("Please sign in again.")
+        return try {
+            user.reload().awaitTask()
+            ApiResult.Success(user.isEmailVerified)
+        } catch (e: Exception) {
+            mapFirebaseError(e, isSignIn = true)
+        }
+    }
+
     fun signOut() {
         runCatching { auth.signOut() }
     }

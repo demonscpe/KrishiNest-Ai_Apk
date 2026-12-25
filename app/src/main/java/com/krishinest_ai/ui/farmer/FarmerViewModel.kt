@@ -1,6 +1,7 @@
 package com.krishinest_ai.ui.farmer
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.krishinest_ai.backend.FarmerBackendService
@@ -21,6 +22,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+
+data class FarmerDocumentItem(
+    val id: String,
+    val docType: String,
+    val label: String,
+    val fileId: String,
+    val fileName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val uploadedAt: String,
+)
 
 data class FarmerUiState(
     val isInitialLoading: Boolean = true,
@@ -29,6 +44,11 @@ data class FarmerUiState(
     val farmerName: String = "Farmer",
     val phone: String = "",
     val email: String = "",
+    val emailVerified: Boolean = false,
+    val photoFileId: String = "",
+    val photoUrl: String = "",
+    val photoUploading: Boolean = false,
+    val sendingVerificationLink: Boolean = false,
     val weather: WeatherSummary? = null,
     val fields: List<FarmerBackendService.FarmerFieldData> = emptyList(),
     val plots: List<FarmerBackendService.FarmerPlotData> = emptyList(),
@@ -39,12 +59,17 @@ data class FarmerUiState(
     val plantRequests: List<PlantRequestItem> = emptyList(),
     val wishlist: List<FarmerBackendService.WishlistAlertItem> = emptyList(),
     val schemes: SchemeEvaluationResult? = null,
+    val documents: List<FarmerDocumentItem> = emptyList(),
+    val uploadingDocument: Boolean = false,
+    val profileSaving: Boolean = false,
+    val documentError: String? = null,
     val actionMessage: String? = null,
     val errorMessage: String? = null,
 )
 
 class FarmerViewModel(application: Application) : AndroidViewModel(application) {
     private val sessionStore = SessionStore(application)
+    private val docsPrefs = application.getSharedPreferences("farmer_documents_prefs", Context.MODE_PRIVATE)
     private val firebaseAuth = FirebaseAuthClient()
     private val api = NurseryApi()
     private val nurseryBackend = NurseryBackendService()
@@ -53,13 +78,242 @@ class FarmerViewModel(application: Application) : AndroidViewModel(application) 
     private val _state = MutableStateFlow(FarmerUiState())
     val state: StateFlow<FarmerUiState> = _state.asStateFlow()
 
+    private fun docsStorageKey(email: String = _state.value.email): String {
+        val clean = email.trim().lowercase().replace(Regex("[^a-z0-9]"), "_")
+        return if (clean.isNotBlank()) "docs_$clean" else "docs_default"
+    }
+
+    private fun loadPersistedDocuments(email: String): List<FarmerDocumentItem> {
+        val raw = docsPrefs.getString(docsStorageKey(email), null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            List(arr.length()) { i ->
+                val o = arr.getJSONObject(i)
+                FarmerDocumentItem(
+                    id = o.optString("id"),
+                    docType = o.optString("docType"),
+                    label = o.optString("label"),
+                    fileId = o.optString("fileId"),
+                    fileName = o.optString("fileName"),
+                    mimeType = o.optString("mimeType", "application/pdf"),
+                    sizeBytes = o.optLong("sizeBytes", 0L),
+                    uploadedAt = o.optString("uploadedAt"),
+                )
+            }.filter { it.fileId.isNotBlank() }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistDocuments(list: List<FarmerDocumentItem>) {
+        val arr = JSONArray().apply {
+            list.forEach { d ->
+                put(
+                    JSONObject()
+                        .put("id", d.id)
+                        .put("docType", d.docType)
+                        .put("label", d.label)
+                        .put("fileId", d.fileId)
+                        .put("fileName", d.fileName)
+                        .put("mimeType", d.mimeType)
+                        .put("sizeBytes", d.sizeBytes)
+                        .put("uploadedAt", d.uploadedAt),
+                )
+            }
+        }
+        docsPrefs.edit().putString(docsStorageKey(), arr.toString()).apply()
+    }
+
     fun seedUser(name: String?, phone: String?, email: String?, isOnline: Boolean) {
+        val resolvedEmail = email?.takeIf { it.isNotBlank() } ?: _state.value.email
+        val docs = if (resolvedEmail != _state.value.email || _state.value.documents.isEmpty()) {
+            loadPersistedDocuments(resolvedEmail)
+        } else {
+            _state.value.documents
+        }
         _state.value = _state.value.copy(
             farmerName = name?.takeIf { it.isNotBlank() } ?: _state.value.farmerName,
             phone = phone?.takeIf { it.isNotBlank() } ?: _state.value.phone,
-            email = email?.takeIf { it.isNotBlank() } ?: _state.value.email,
+            email = resolvedEmail,
             isOnline = isOnline,
+            documents = docs,
         )
+    }
+
+    fun clearDocumentError() {
+        _state.value = _state.value.copy(documentError = null)
+    }
+
+    fun uploadFarmerDocument(
+        docType: String,
+        label: String,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+    ) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: run {
+                _state.value = _state.value.copy(documentError = "Session expired — please sign in again.")
+                return@launch
+            }
+            _state.value = _state.value.copy(uploadingDocument = true, documentError = null)
+            when (val res = nurseryBackend.uploadFile(token, "agriculture-documents", fileName, mimeType, bytes)) {
+                is ApiResult.Success -> {
+                    val item = FarmerDocumentItem(
+                        id = java.util.UUID.randomUUID().toString(),
+                        docType = docType,
+                        label = label.ifBlank { docType },
+                        fileId = res.data,
+                        fileName = fileName,
+                        mimeType = mimeType,
+                        sizeBytes = bytes.size.toLong(),
+                        uploadedAt = LocalDate.now().toString(),
+                    )
+                    // Replace older upload of the same document type if present, or append
+                    val updated = _state.value.documents.filterNot { it.docType == docType && docType != "other" } + item
+                    persistDocuments(updated)
+                    val verifiedCount = setOf("patta", "ror_1b", "adangal_1a", "aadhaar", "bank_passbook")
+                        .count { k -> updated.any { it.docType == k } }
+                    val msg = if (verifiedCount >= 5) {
+                        "$label uploaded! All 5 docs complete — Profile Verified!"
+                    } else {
+                        "$label uploaded! ($verifiedCount/5 verified)"
+                    }
+                    _state.value = _state.value.copy(
+                        documents = updated,
+                        uploadingDocument = false,
+                        documentError = null,
+                        actionMessage = msg,
+                    )
+                }
+                is ApiResult.Error -> {
+                    _state.value = _state.value.copy(
+                        uploadingDocument = false,
+                        documentError = res.message,
+                    )
+                }
+            }
+        }
+    }
+
+    fun removeFarmerDocument(docId: String) {
+        val target = _state.value.documents.find { it.id == docId } ?: return
+        val updated = _state.value.documents.filterNot { it.id == docId }
+        persistDocuments(updated)
+        _state.value = _state.value.copy(
+            documents = updated,
+            actionMessage = "${target.label} removed.",
+        )
+    }
+
+    suspend fun getFarmerDocumentDownloadUrl(fileId: String): ApiResult<NurseryBackendService.FileDownloadInfo> {
+        val token = resolveToken() ?: return ApiResult.Error("Session expired — please sign in again.")
+        return nurseryBackend.getFileDownloadUrl(token, fileId)
+    }
+
+    fun updateFarmerProfile(
+        displayName: String,
+        phoneNumber: String,
+        onError: (String) -> Unit = {},
+        onDone: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: run {
+                val msg = "Session expired — please sign in again."
+                onError(msg)
+                return@launch
+            }
+            _state.value = _state.value.copy(profileSaving = true, errorMessage = null)
+            when (val res = nurseryBackend.updateBasicUserProfile(token, displayName = displayName, phoneNumber = phoneNumber)) {
+                is ApiResult.Success -> {
+                    _state.value = _state.value.copy(
+                        farmerName = res.data.displayName.ifBlank { displayName.trim() },
+                        phone = res.data.phoneNumber.ifBlank { phoneNumber.trim() },
+                        emailVerified = res.data.emailVerified,
+                        profileSaving = false,
+                        actionMessage = "Profile updated!",
+                    )
+                    onDone()
+                }
+                is ApiResult.Error -> {
+                    _state.value = _state.value.copy(profileSaving = false, errorMessage = res.message)
+                    onError(res.message)
+                }
+            }
+        }
+    }
+
+    fun uploadFarmerProfilePhoto(
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+    ) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: run {
+                _state.value = _state.value.copy(errorMessage = "Session expired — please sign in again.")
+                return@launch
+            }
+            _state.value = _state.value.copy(photoUploading = true, errorMessage = null)
+            when (val up = nurseryBackend.uploadFile(token, "profile-images", fileName, mimeType, bytes)) {
+                is ApiResult.Success -> {
+                    val fileId = up.data
+                    when (val patch = nurseryBackend.updateBasicUserProfile(token, photoFileId = fileId)) {
+                        is ApiResult.Success -> {
+                            val signedUrl = (nurseryBackend.getFileDownloadUrl(token, fileId) as? ApiResult.Success)
+                                ?.data?.signedUrl.orEmpty()
+                            _state.value = _state.value.copy(
+                                photoFileId = fileId,
+                                photoUrl = signedUrl,
+                                photoUploading = false,
+                                actionMessage = "Profile photo updated!",
+                            )
+                        }
+                        is ApiResult.Error -> {
+                            _state.value = _state.value.copy(photoUploading = false, errorMessage = patch.message)
+                        }
+                    }
+                }
+                is ApiResult.Error -> {
+                    _state.value = _state.value.copy(photoUploading = false, errorMessage = up.message)
+                }
+            }
+        }
+    }
+
+    fun sendEmailVerificationLink() {
+        viewModelScope.launch {
+            _state.value = _state.value.copy(sendingVerificationLink = true, errorMessage = null)
+            when (val res = firebaseAuth.sendEmailVerification()) {
+                is ApiResult.Success -> {
+                    _state.value = _state.value.copy(
+                        sendingVerificationLink = false,
+                        actionMessage = res.data,
+                    )
+                }
+                is ApiResult.Error -> {
+                    _state.value = _state.value.copy(
+                        sendingVerificationLink = false,
+                        errorMessage = res.message,
+                    )
+                }
+            }
+        }
+    }
+
+    fun refreshEmailVerificationStatus() {
+        viewModelScope.launch {
+            val fbRes = firebaseAuth.reloadEmailVerified()
+            val verifiedLocal = (fbRes as? ApiResult.Success)?.data
+            val token = (firebaseAuth.getCurrentSession(forceRefresh = true) as? ApiResult.Success)?.data?.idToken
+                ?: resolveToken()
+            val profile = if (token != null) {
+                (nurseryBackend.getBasicUserProfile(token) as? ApiResult.Success)?.data
+            } else null
+            val finalVerified = verifiedLocal ?: profile?.emailVerified ?: _state.value.emailVerified
+            _state.value = _state.value.copy(
+                emailVerified = finalVerified,
+                email = profile?.email?.takeIf { it.isNotBlank() } ?: _state.value.email,
+                actionMessage = if (finalVerified) "Email verified!" else "Still unverified — tap the link in your email inbox.",
+            )
+        }
     }
 
     fun clearMessages() {
@@ -90,14 +344,31 @@ class FarmerViewModel(application: Application) : AndroidViewModel(application) 
                 val reqDef = async { if (token != null) nurseryBackend.listPlantRequests(token) else ApiResult.Success(emptyList()) }
                 val wishDef = async { if (token != null) farmerBackend.listWishlist(token) else ApiResult.Success(emptyList()) }
                 val schemesDef = async { if (token != null) nurseryBackend.evaluateSchemes(token) else ApiResult.Error("offline") }
+                val profileDef = async { if (token != null) nurseryBackend.getBasicUserProfile(token) else ApiResult.Error("offline") }
 
                 val fields = (fieldsDef.await() as? ApiResult.Success)?.data ?: _state.value.fields
                 val firstPt = fields.firstOrNull()?.boundary?.firstOrNull()
                 val weather = if (firstPt != null) api.fetchWeather(firstPt.lat, firstPt.lng) else api.fetchWeather(17.385, 78.4867)
+                val profileData = (profileDef.await() as? ApiResult.Success)?.data
+                val resolvedPhotoId = profileData?.photoFileId?.takeIf { it.isNotBlank() } ?: _state.value.photoFileId
+                val resolvedPhotoUrl = when {
+                    token != null && resolvedPhotoId.isNotBlank() -> {
+                        (nurseryBackend.getFileDownloadUrl(token, resolvedPhotoId) as? ApiResult.Success)?.data?.signedUrl
+                            ?: profileData?.photoUrl?.takeIf { it.isNotBlank() }
+                            ?: _state.value.photoUrl
+                    }
+                    else -> profileData?.photoUrl?.takeIf { it.isNotBlank() } ?: _state.value.photoUrl
+                }
 
                 _state.value = _state.value.copy(
                     isInitialLoading = false,
                     isRefreshing = false,
+                    farmerName = profileData?.displayName?.takeIf { it.isNotBlank() } ?: _state.value.farmerName,
+                    phone = profileData?.phoneNumber?.takeIf { it.isNotBlank() } ?: _state.value.phone,
+                    email = profileData?.email?.takeIf { it.isNotBlank() } ?: _state.value.email,
+                    emailVerified = profileData?.emailVerified ?: _state.value.emailVerified,
+                    photoFileId = resolvedPhotoId,
+                    photoUrl = resolvedPhotoUrl,
                     weather = weather ?: _state.value.weather,
                     fields = fields,
                     plots = (plotsDef.await() as? ApiResult.Success)?.data ?: _state.value.plots,

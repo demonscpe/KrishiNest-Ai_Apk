@@ -49,9 +49,7 @@ import com.krishinest_ai.ui.home.UnsupportedRoleScreen
 import com.krishinest_ai.ui.nursery.PlantScanSheet
 import com.krishinest_ai.ui.nursery.RagChatOnlyScreenDialog
 import com.krishinest_ai.ui.nursery.RagConfettiFloatingIconButton
-import com.krishinest_ai.ui.nursery.schemes.NurserySchemesSheet
 import com.krishinest_ai.ui.nursery.tools.AccountPrivacyAndDeleteSheet
-import com.krishinest_ai.ui.session.BiometricHelper
 import com.krishinest_ai.ui.session.SessionUiState
 import kotlinx.coroutines.delay
 
@@ -66,8 +64,8 @@ fun FarmerShell(
     isDark: Boolean,
     onSelectLanguage: (String) -> Unit,
     onToggleTheme: () -> Unit,
-    onToggleBiometric: (Boolean) -> Unit,
-    onTriggerBiometricUnlock: () -> Unit,
+    onToggleBiometric: (Boolean) -> Unit = {},
+    onTriggerBiometricUnlock: () -> Unit = {},
     onDismissSuccessBanner: () -> Unit,
     onSignOut: () -> Unit,
     farmerVm: FarmerViewModel = viewModel(),
@@ -79,39 +77,6 @@ fun FarmerShell(
     }
 
     val colors = MaterialTheme.colorScheme
-    val context = LocalContext.current
-    val biometricAvailable = remember(context) { BiometricHelper.canAuthenticate(context) }
-
-    if (sessionState.requiresBiometricUnlock && biometricAvailable) {
-        SecureScreenEffect(enabled = true)
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(colors.background)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Surface(color = colors.primaryContainer, shape = CircleShape, modifier = Modifier.size(88.dp)) {
-                Icon(Icons.Filled.Lock, contentDescription = null, tint = colors.primary, modifier = Modifier.padding(22.dp))
-            }
-            Spacer(Modifier.height(18.dp))
-            Text("KrishiNest AI is Locked", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "Unlock with your device fingerprint or face to open your farmer dashboard.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(24.dp))
-            PrimaryButton(text = "Unlock with biometrics", onClick = onTriggerBiometricUnlock)
-        }
-        return
-    }
-
     val state by farmerVm.state.collectAsState()
     val pendingDeepLink by DeepLinkRouter.pending.collectAsState()
     val isTabletWidth = LocalConfiguration.current.screenWidthDp >= 600
@@ -271,10 +236,16 @@ fun FarmerShell(
                     state = state,
                     currentLanguage = sessionState.language,
                     isDark = isDark,
-                    biometricEnabled = sessionState.biometricEnabled,
                     onSelectLanguage = onSelectLanguage,
                     onToggleTheme = onToggleTheme,
-                    onToggleBiometric = onToggleBiometric,
+                    onUploadDocument = farmerVm::uploadFarmerDocument,
+                    onRemoveDocument = farmerVm::removeFarmerDocument,
+                    onClearDocumentError = farmerVm::clearDocumentError,
+                    onGetDocumentUrl = farmerVm::getFarmerDocumentDownloadUrl,
+                    onUpdateProfile = farmerVm::updateFarmerProfile,
+                    onUploadProfilePhoto = farmerVm::uploadFarmerProfilePhoto,
+                    onSendEmailVerification = farmerVm::sendEmailVerificationLink,
+                    onRefreshEmailVerification = farmerVm::refreshEmailVerificationStatus,
                     onOpenPassportVerify = { initialPassportToken = ""; showPassportVerify = true },
                     onOpenPlantScan = { showPlantScan = true },
                     onOpenSchemes = { showSchemes = true },
@@ -347,8 +318,10 @@ fun FarmerShell(
     }
 
     if (showSchemes) {
-        NurserySchemesSheet(
-            evaluation = state.schemes,
+        FarmerSchemesSheet(
+            farmerEmail = state.email,
+            uploadedDocKeys = state.documents.map { it.docType }.toSet(),
+            onGoToDocuments = { currentTab = FarmerTab.PROFILE },
             onDismiss = { showSchemes = false },
         )
     }

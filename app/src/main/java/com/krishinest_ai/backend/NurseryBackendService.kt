@@ -2715,6 +2715,52 @@ class NurseryBackendService(
                 ?: "Account deleted."
         }
 
+    data class BasicUserProfileData(
+        val displayName: String,
+        val phoneNumber: String,
+        val email: String,
+        val emailVerified: Boolean,
+        val photoFileId: String,
+        val photoUrl: String,
+    )
+
+    suspend fun getBasicUserProfile(token: String): ApiResult<BasicUserProfileData> =
+        http.request("GET", "/users/me", token) { text ->
+            val obj = JSONObject(text)
+            BasicUserProfileData(
+                displayName = obj.optString("display_name").takeUnless { it == "null" }.orEmpty(),
+                phoneNumber = obj.optString("phone_number").takeUnless { it == "null" }.orEmpty(),
+                email = obj.optString("email").takeUnless { it == "null" }.orEmpty(),
+                emailVerified = obj.optBoolean("email_verified", false),
+                photoFileId = obj.optString("photo_file_id").takeUnless { it == "null" }.orEmpty(),
+                photoUrl = obj.optString("photo_url").takeUnless { it == "null" }.orEmpty(),
+            )
+        }
+
+    /** Updates Farmer display name, phone & optional photo via PATCH /api/v1/users/me (UserProfilePatch schema). */
+    suspend fun updateBasicUserProfile(
+        token: String,
+        displayName: String? = null,
+        phoneNumber: String? = null,
+        photoFileId: String? = null,
+    ): ApiResult<BasicUserProfileData> {
+        val body = JSONObject()
+        if (!displayName.isNullOrBlank()) body.put("display_name", displayName.trim())
+        if (!phoneNumber.isNullOrBlank()) body.put("phone_number", phoneNumber.trim())
+        if (!photoFileId.isNullOrBlank()) body.put("photo_file_id", photoFileId.trim())
+        return http.request("PATCH", "/users/me", token, body) { text ->
+            val obj = JSONObject(text)
+            BasicUserProfileData(
+                displayName = obj.optString("display_name").takeUnless { it == "null" }.orEmpty(),
+                phoneNumber = obj.optString("phone_number").takeUnless { it == "null" }.orEmpty(),
+                email = obj.optString("email").takeUnless { it == "null" }.orEmpty(),
+                emailVerified = obj.optBoolean("email_verified", false),
+                photoFileId = obj.optString("photo_file_id").takeUnless { it == "null" }.orEmpty(),
+                photoUrl = obj.optString("photo_url").takeUnless { it == "null" }.orEmpty(),
+            )
+        }
+    }
+
     private fun sha256Hex(input: String): String {
         val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
         return bytes.joinToString("") { "%02x".format(it) }
