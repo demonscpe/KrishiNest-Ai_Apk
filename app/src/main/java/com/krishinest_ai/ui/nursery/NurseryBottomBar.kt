@@ -8,6 +8,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -46,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -53,6 +55,7 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
 import com.krishinest_ai.R
 import com.krishinest_ai.ui.theme.AccentGreen
+import com.krishinest_ai.ui.theme.EmeraldPrimary
 
 enum class NurseryTab(
     val route: String,
@@ -69,7 +72,10 @@ enum class NurseryTab(
 }
 
 /**
- * Floating pill bottom navigation bar:
+ * Floating pill bottom navigation bar with inverted contrast:
+ * - Light mode screen -> Dark pill navbar (#151A17)
+ * - Dark mode screen  -> Light pill navbar (#F6FAF7)
+ *
  * [ Home ] [ Batches ] [ Market (with red orders/requests badge) ] [ Nursery ] [ Profile ]
  */
 @Composable
@@ -78,9 +84,24 @@ fun NurseryFloatingPillNavBar(
     marketBadgeCount: Int,
     onSelectTab: (NurseryTab) -> Unit,
     modifier: Modifier = Modifier,
+    isDarkScreen: Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f,
 ) {
-    val pillBackground = Color(0xFF151A17)
-    val activeCapsule = Color(0xFF28332D)
+    // Invert navbar surface relative to the screen theme for maximum visual contrast
+    val pillBackground by animateColorAsState(
+        targetValue = if (isDarkScreen) Color(0xFFF6FAF7) else Color(0xFF151A17),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "navPillBg",
+    )
+    val pillBorder by animateColorAsState(
+        targetValue = if (isDarkScreen) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.10f),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "navPillBorder",
+    )
+    val activeCapsule = if (isDarkScreen) Color(0xFFDCEFE3) else Color(0xFF28332D)
+    val activeIconTint = if (isDarkScreen) EmeraldPrimary else AccentGreen
+    val activeTextTint = if (isDarkScreen) Color(0xFF0E1A13) else Color.White
+    val inactiveTint = if (isDarkScreen) Color(0xFF4B5D53) else Color.White.copy(alpha = 0.65f)
+    val shadowTint = if (isDarkScreen) Color.Black.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.25f)
 
     Box(
         modifier = modifier
@@ -91,11 +112,12 @@ fun NurseryFloatingPillNavBar(
         Surface(
             color = pillBackground,
             shape = CircleShape,
+            border = BorderStroke(1.dp, pillBorder),
             shadowElevation = 12.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(66.dp)
-                .shadow(16.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.25f)),
+                .shadow(16.dp, CircleShape, ambientColor = shadowTint),
         ) {
             Row(
                 modifier = Modifier
@@ -112,7 +134,7 @@ fun NurseryFloatingPillNavBar(
                         label = "tabBg",
                     )
                     val contentTint by animateColorAsState(
-                        targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.62f),
+                        targetValue = if (selected) activeTextTint else inactiveTint,
                         label = "tabTint",
                     )
 
@@ -137,7 +159,7 @@ fun NurseryFloatingPillNavBar(
                                 Icon(
                                     imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                                     contentDescription = stringResource(tab.labelRes),
-                                    tint = if (selected) AccentGreen else contentTint,
+                                    tint = if (selected) activeIconTint else contentTint,
                                     modifier = Modifier.size(22.dp),
                                 )
                                 if (tab == NurseryTab.MARKET && marketBadgeCount > 0 && !selected) {
@@ -167,7 +189,7 @@ fun NurseryFloatingPillNavBar(
                                         style = MaterialTheme.typography.labelLarge.copy(
                                             fontWeight = FontWeight.SemiBold,
                                         ),
-                                        color = Color.White,
+                                        color = activeTextTint,
                                         maxLines = 1,
                                     )
                                 }

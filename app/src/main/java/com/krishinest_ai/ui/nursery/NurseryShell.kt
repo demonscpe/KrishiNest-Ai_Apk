@@ -206,6 +206,8 @@ fun NurseryShell(
     val documentNames by nurseryVm.documentNames.collectAsState()
     val uploadError by nurseryVm.uploadError.collectAsState()
     val spaceSaving by nurseryVm.spaceSaving.collectAsState()
+    val updatingBatchId by nurseryVm.updatingBatchId.collectAsState()
+    val marketBusy by nurseryVm.marketBusy.collectAsState()
     val profileSettings by nurseryVm.settings.collectAsState()
     val syncConflicts by nurseryVm.syncConflicts.collectAsState()
     val pendingDeepLink by DeepLinkRouter.pending.collectAsState()
@@ -410,6 +412,8 @@ fun NurseryShell(
     var showSmartFieldAiSheet by remember { mutableStateOf(false) }
     var showPrivacyAccountSheet by remember { mutableStateOf(false) }
     var showConflictDialog by remember { mutableStateOf(true) }
+    var homeHandoverOrder by remember { mutableStateOf<com.krishinest_ai.data.MarketplaceOrder?>(null) }
+    var homeHandoverCashCollected by remember { mutableStateOf(false) }
 
     LaunchedEffect(syncConflicts.size) {
         if (syncConflicts.isNotEmpty()) showConflictDialog = true
@@ -620,40 +624,73 @@ fun NurseryShell(
                     schemeEvaluation = schemeEvaluation,
                     successBannerKind = sessionState.successBannerKind,
                     isDark = isDark,
+                    updatingBatchId = updatingBatchId,
+                    marketBusy = marketBusy,
                     onDismissSuccessBanner = onDismissSuccessBanner,
                     onRefresh = { nurseryVm.refresh(silent = false) },
-                        onOpenAlerts = { showAlertsSheet = true },
-                        onOpenBatches = { currentTab = NurseryTab.BATCHES },
-                        onOpenOrders = { tabIdx ->
-                            marketSegment = 1
-                            ordersInitialStatus = when (tabIdx) {
-                                1 -> "confirmed"
-                                2 -> "ready"
-                                3 -> "delivered"
-                                else -> "requested"
-                            }
-                            marketNavCounter++
-                            currentTab = NurseryTab.MARKET
-                        },
-                        onOpenListings = {
-                            marketSegment = 3
-                            marketNavCounter++
-                            currentTab = NurseryTab.MARKET
-                        },
-                        onOpenProfile = { currentTab = NurseryTab.PROFILE },
-                        onOpenSeeds = { showSeedsSheet = true },
-                        onOpenIssues = { showIssuesSheet = true },
-                        onOpenSchemes = { schemeId ->
-                            selectedSchemeId = schemeId
-                            showSchemesSheet = true
-                        },
-                        onOpenAddSpace = { showAddShedSheet = true },
-                        onOpenAddBatch = { showAddBatchSheet = true },
-                        onOpenAddSeed = { showAddSeedSheet = true },
-                        onOpenTool = ::openTool,
-                        onAcceptOrder = nurseryVm::acceptOrder,
-                        onDeclineOrder = nurseryVm::declineOrder,
-                    )
+                    onOpenAlerts = { showAlertsSheet = true },
+                    onOpenBatches = {
+                        targetBatchDetailId = null
+                        targetTraysBatchId = null
+                        batchesNavTrigger++
+                        currentTab = NurseryTab.BATCHES
+                    },
+                    onOpenBatchDetail = { batchId ->
+                        targetTraysBatchId = null
+                        targetBatchDetailId = batchId
+                        batchesNavTrigger++
+                        currentTab = NurseryTab.BATCHES
+                    },
+                    onOpenOrders = { tabIdx ->
+                        marketSegment = 1
+                        ordersInitialStatus = when (tabIdx) {
+                            1 -> "confirmed"
+                            2 -> "ready"
+                            3 -> "delivered"
+                            else -> "requested"
+                        }
+                        marketNavCounter++
+                        currentTab = NurseryTab.MARKET
+                    },
+                    onOpenMarketSegment = { seg, statusFilter ->
+                        marketSegment = seg.coerceIn(0, 4)
+                        if (!statusFilter.isNullOrBlank()) {
+                            ordersInitialStatus = statusFilter
+                        }
+                        marketNavCounter++
+                        currentTab = NurseryTab.MARKET
+                    },
+                    onOpenListings = {
+                        marketSegment = 3
+                        marketNavCounter++
+                        currentTab = NurseryTab.MARKET
+                    },
+                    onOpenProfile = { currentTab = NurseryTab.PROFILE },
+                    onOpenSeeds = { showSeedsSheet = true },
+                    onOpenIssues = { showIssuesSheet = true },
+                    onOpenSchemes = { schemeId ->
+                        selectedSchemeId = schemeId
+                        showSchemesSheet = true
+                    },
+                    onOpenAddSpace = { showAddShedSheet = true },
+                    onOpenAddBatch = { showAddBatchSheet = true },
+                    onOpenAddSeed = { showAddSeedSheet = true },
+                    onOpenTool = ::openTool,
+                    onAcceptOrder = nurseryVm::acceptOrder,
+                    onDeclineOrder = nurseryVm::declineOrder,
+                    onAdvanceOrderTracking = { orderId, stage -> nurseryVm.updateOrderTrackingStage(orderId, stage) },
+                    onMarkOrderReady = nurseryVm::markOrderReady,
+                    onCompleteOrderHandover = { order ->
+                        homeHandoverCashCollected = order.paymentStatus.trim().lowercase() == "paid"
+                        homeHandoverOrder = order
+                    },
+                    onAdvanceBatchStage = { batch, nextStage ->
+                        nurseryVm.updateBatchStageOrStatus(batch, newStage = nextStage)
+                    },
+                    onUpdatePlantRequestStatus = { reqId, nextSt, msg ->
+                        nurseryVm.updatePlantRequestStatus(reqId, nextSt, msg)
+                    },
+                )
 
                     NurseryTab.BATCHES -> BatchesRouteHost(
                         state = state,
@@ -1238,6 +1275,51 @@ fun NurseryShell(
                 nurseryVm.createIssue(title = "Plan: ${step.take(120)}", owner = state.ownerName.ifBlank { "Owner" }) {}
             },
             onDismiss = { showSmartFieldAiSheet = false },
+        )
+    }
+
+    homeHandoverOrder?.let { order ->
+        val isPaid = order.paymentStatus.trim().lowercase() == "paid"
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { homeHandoverOrder = null },
+            title = { Text("Complete handover for ${order.requestCode}?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (isPaid) {
+                            "Online payment is already received. Completing handover deducts ${order.plants} plants from batch stock."
+                        } else {
+                            "Completing handover marks this order delivered and deducts ${order.plants} plants from batch stock."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (!isPaid && order.paymentStatus.trim().lowercase() != "refunded") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Cash collected?", style = MaterialTheme.typography.bodyMedium)
+                            androidx.compose.material3.Switch(
+                                checked = homeHandoverCashCollected,
+                                onCheckedChange = { homeHandoverCashCollected = it },
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { homeHandoverOrder = null }) { Text("Cancel") }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val cash = homeHandoverCashCollected
+                        homeHandoverOrder = null
+                        nurseryVm.updateOrderWithReason(order.id, "delivered", "", cash, "Order delivered & handover completed!") {}
+                    },
+                ) { Text("Deliver order", fontWeight = FontWeight.Bold) }
+            },
         )
     }
 

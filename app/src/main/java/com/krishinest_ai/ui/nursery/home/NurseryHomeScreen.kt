@@ -30,13 +30,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.krishinest_ai.R
+import com.krishinest_ai.data.MarketplaceOrder
+import com.krishinest_ai.data.NurseryBatch
 import com.krishinest_ai.data.NurseryHomeState
 import com.krishinest_ai.ui.nursery.schemes.SchemeEvaluationResult
 import com.krishinest_ai.ui.theme.AccentGreen
 
 /**
  * Nursery Home tab (first tab of the Nursery bottom bar).
- * Fixed top bar above a pull-to-refresh scrollable column containing blocks [1] through [11].
+ * Unified live dashboard bringing together Batches, Market (Insights, Orders, Requests, Listings, Reviews),
+ * Nursery Operations (Daily Ops, Soil Lab, 3D Polyhouse, AI Quality, AI Forecast, Schemes), and Profile status.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,12 +48,30 @@ fun NurseryHomeScreen(
     schemeEvaluation: SchemeEvaluationResult? = null,
     successBannerKind: String? = null,
     isDark: Boolean = false,
+    updatingBatchId: String? = null,
+    marketBusy: Boolean = false,
     onDismissSuccessBanner: () -> Unit = {},
     onRefresh: () -> Unit,
     onOpenAlerts: () -> Unit,
     onOpenBatches: () -> Unit,
+    onOpenBatchDetail: (batchId: String) -> Unit = { onOpenBatches() },
     onOpenOrders: (initialFilter: Int) -> Unit,
     onOpenListings: () -> Unit = {},
+    onOpenMarketSegment: (segment: Int, orderStatusFilter: String?) -> Unit = { seg, status ->
+        when (seg) {
+            1 -> {
+                val idx = when (status) {
+                    "confirmed", "packed", "dispatched" -> 1
+                    "ready" -> 2
+                    "delivered" -> 3
+                    else -> 0
+                }
+                onOpenOrders(idx)
+            }
+            3 -> onOpenListings()
+            else -> onOpenOrders(0)
+        }
+    },
     onOpenProfile: () -> Unit,
     onOpenSeeds: () -> Unit,
     onOpenIssues: () -> Unit = {},
@@ -61,6 +82,11 @@ fun NurseryHomeScreen(
     onOpenTool: (toolName: String) -> Unit,
     onAcceptOrder: (String) -> Unit,
     onDeclineOrder: (String) -> Unit,
+    onAdvanceOrderTracking: (orderId: String, stage: String) -> Unit = { _, _ -> },
+    onMarkOrderReady: (orderId: String) -> Unit = {},
+    onCompleteOrderHandover: (MarketplaceOrder) -> Unit = {},
+    onAdvanceBatchStage: (NurseryBatch, String) -> Unit = { _, _ -> },
+    onUpdatePlantRequestStatus: (requestId: String, status: String, message: String) -> Unit = { _, _, _ -> },
 ) {
     val colors = MaterialTheme.colorScheme
 
@@ -170,7 +196,7 @@ fun NurseryHomeScreen(
                         activeBatches = state.activeBatchesCount,
                         lowStockSeeds = state.lowStockCount,
                         onPlantsClick = onOpenBatches,
-                        onOrdersClick = { onOpenOrders(0) },
+                        onOrdersClick = { onOpenMarketSegment(1, "requested") },
                         onBatchesClick = onOpenBatches,
                         onLowStockClick = onOpenSeeds,
                     )
@@ -194,7 +220,7 @@ fun NurseryHomeScreen(
                             items = state.attentionItems,
                             onItemClick = { item ->
                                 when (item.targetTab) {
-                                    "orders" -> onOpenOrders(0)
+                                    "orders" -> onOpenMarketSegment(1, "requested")
                                     "batches" -> onOpenBatches()
                                     "seeds" -> onOpenSeeds()
                                     else -> onOpenIssues()
@@ -204,12 +230,20 @@ fun NurseryHomeScreen(
                     }
                 }
 
-                // [7] TODAY'S ORDERS (title + "See all")
+                // [7] MARKET INSIGHTS LIVE HUB (mirrors Market -> Insights / Orders / Requests / Listings / Reviews)
+                item {
+                    MarketInsightsHomeCard(
+                        state = state,
+                        onOpenSegment = onOpenMarketSegment,
+                    )
+                }
+
+                // [8] TODAY'S ORDERS (with inline Accept / Decline / Packed / Dispatched / Ready / Handover)
                 item {
                     HomeSectionHeader(
                         title = stringResource(R.string.todays_orders),
                         actionLabel = stringResource(R.string.see_all),
-                        onAction = { onOpenOrders(0) },
+                        onAction = { onOpenMarketSegment(1, "requested") },
                     )
                 }
                 if (state.ordersError != null) {
@@ -226,18 +260,56 @@ fun NurseryHomeScreen(
                     }
                 } else {
                     items(state.todaysOrders.take(5), key = { it.id }) { order ->
+                        val st = order.status.trim().lowercase()
                         TodayOrderCard(
                             order = order,
                             isOnline = state.isOnline,
                             isUpdating = state.updatingOrderId == order.id,
                             onAccept = { onAcceptOrder(order.id) },
                             onDecline = { onDeclineOrder(order.id) },
-                            onClick = { onOpenOrders(if (order.status == "confirmed") 1 else 0) },
+                            onAdvanceTracking = { stage -> onAdvanceOrderTracking(order.id, stage) },
+                            onMarkReady = { onMarkOrderReady(order.id) },
+                            onCompleteHandover = { onCompleteOrderHandover(order) },
+                            onClick = { onOpenMarketSegment(1, st) },
                         )
                     }
                 }
 
-                // [8] GROWING SPACES (title + "See all")
+                // [9] CUSTOM PLANT REQUESTS (with 1-tap Accept / Start growing / Mark ready)
+                if (state.plantRequests.any { it.status.trim().lowercase() in setOf("requested", "confirmed", "growing", "ready") }) {
+                    item {
+                        CustomRequestsHomeCard(
+                            requests = state.plantRequests,
+                            isOnline = state.isOnline,
+                            busy = marketBusy,
+                            onUpdateStatus = onUpdatePlantRequestStatus,
+                            onSeeAll = { onOpenMarketSegment(2, null) },
+                        )
+                    }
+                }
+
+                // [10] BATCHES LIVE HUB (active counts, 1-tap Move -> Next stage, direct Batch Detail jump)
+                if (state.batches.any { !it.isSample && it.status.trim().lowercase() == "active" }) {
+                    item {
+                        BatchesLiveHubCard(
+                            batches = state.batches,
+                            updatingBatchId = updatingBatchId,
+                            isOnline = state.isOnline,
+                            onOpenBatches = onOpenBatches,
+                            onOpenBatchDetail = onOpenBatchDetail,
+                            onScanTray = { onOpenTool("Scan QR") },
+                            onAdvanceStage = onAdvanceBatchStage,
+                        )
+                    }
+                    item {
+                        BatchStageBreakdownCard(
+                            batches = state.batches,
+                            onOpenBatches = onOpenBatches,
+                        )
+                    }
+                }
+
+                // [11] GROWING SPACES (title + "See all")
                 item {
                     HomeSectionHeader(
                         title = stringResource(R.string.growing_spaces),
@@ -270,51 +342,54 @@ fun NurseryHomeScreen(
                     }
                 }
 
-                // [9] READY SOON (batches ready in next 7 days)
+                // [12] READY SOON (tapping opens exact Batch Detail!)
                 if (state.readySoon.isNotEmpty()) {
                     item {
                         HomeSectionHeader(title = stringResource(R.string.ready_soon))
                     }
                     items(state.readySoon, key = { it.batchId }) { item ->
-                        ReadySoonRow(item = item, onClick = onOpenBatches)
+                        ReadySoonRow(item = item, onClick = { onOpenBatchDetail(item.batchId) })
                     }
                 }
 
-                // [10] MESSAGES (only if unread messages exist)
+                // [13] NURSERY OPERATIONS HUB (Daily Ops, Soil Lab, 3D Polyhouse, AI Quality, AI Forecast, Schemes)
+                item {
+                    NurseryOperationsHubCard(
+                        eligibleSchemesCount = schemeEvaluation?.eligibleSchemes?.count { it.eligible } ?: 0,
+                        onOpenTool = onOpenTool,
+                        onOpenSchemes = { onOpenSchemes(null) },
+                    )
+                }
+
+                // [14] LISTINGS SNAPSHOT & REVIEWS PULSE
+                if (state.listings.isNotEmpty()) {
+                    item {
+                        ActiveListingsSnapshotCard(
+                            listings = state.listings,
+                            onSeeAll = { onOpenMarketSegment(3, null) },
+                        )
+                    }
+                }
+                if (state.reviews.isNotEmpty()) {
+                    item {
+                        ReviewsPulseHomeCard(
+                            reviews = state.reviews,
+                            onOpenReviews = { onOpenMarketSegment(4, null) },
+                        )
+                    }
+                }
+
+                // [15] MESSAGES (only if unread messages exist)
                 if (state.messages.isNotEmpty()) {
                     item {
                         HomeSectionHeader(title = stringResource(R.string.messages_title))
                     }
                     items(state.messages, key = { it.id }) { msg ->
-                        MessageRow(msg = msg, onClick = { onOpenOrders(0) })
+                        MessageRow(msg = msg, onClick = { onOpenMarketSegment(1, "requested") })
                     }
                 }
 
-                // [11] EXTRA LIVE-DATA INSIGHTS (business summary, batch pipeline, listings, seeds, open issues)
-                item {
-                    OrderRevenueSummaryCard(
-                        orders = state.allOrders,
-                        listings = state.listings,
-                        onOpenOrders = { onOpenOrders(0) },
-                        onOpenListings = onOpenListings,
-                    )
-                }
-                if (state.batches.any { !it.isSample && it.status == "active" }) {
-                    item {
-                        BatchStageBreakdownCard(
-                            batches = state.batches,
-                            onOpenBatches = onOpenBatches,
-                        )
-                    }
-                }
-                if (state.listings.isNotEmpty()) {
-                    item {
-                        ActiveListingsSnapshotCard(
-                            listings = state.listings,
-                            onSeeAll = onOpenListings,
-                        )
-                    }
-                }
+                // [16] SEEDS, OPEN ISSUES & HORTICULTURE SCHEMES
                 item {
                     SeedHealthSummaryCard(
                         seeds = state.seeds,
@@ -337,7 +412,7 @@ fun NurseryHomeScreen(
                     )
                 }
 
-                // [12] FOOTER (shown when offline)
+                // [17] FOOTER (shown when offline)
                 if (!state.isOnline) {
                     item {
                         Text(

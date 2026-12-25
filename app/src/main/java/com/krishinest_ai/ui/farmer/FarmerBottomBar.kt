@@ -2,6 +2,7 @@ package com.krishinest_ai.ui.farmer
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,11 +38,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.krishinest_ai.ui.theme.AccentGreen
+import com.krishinest_ai.ui.theme.EmeraldPrimary
 
 enum class FarmerTab(
     val label: String,
@@ -55,18 +59,34 @@ enum class FarmerTab(
     PROFILE("Profile", Icons.Filled.Person, Icons.Outlined.Person),
 }
 
-private val FarmerPillBarBg = Color(0xFF1A1B1E)
-private val FarmerPillSelectedBg = Color(0xFF2E3035)
-private val FarmerPillSelectedInk = Color(0xFFFFFFFF)
-private val FarmerPillUnselectedInk = Color(0xFF9E9EA6)
-
+/**
+ * Floating pill bottom navigation bar with inverted contrast:
+ * - Light mode screen -> Dark pill navbar (#151A17)
+ * - Dark mode screen  -> Light pill navbar (#F6FAF7)
+ */
 @Composable
 fun FarmerFloatingPillNavBar(
     currentTab: FarmerTab,
     requestsBadgeCount: Int,
     onSelectTab: (FarmerTab) -> Unit,
     modifier: Modifier = Modifier,
+    isDarkScreen: Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f,
 ) {
+    val pillBg by animateColorAsState(
+        targetValue = if (isDarkScreen) Color(0xFFF6FAF7) else Color(0xFF151A17),
+        animationSpec = tween(220),
+        label = "farmerPillBg",
+    )
+    val pillBorder by animateColorAsState(
+        targetValue = if (isDarkScreen) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.10f),
+        animationSpec = tween(220),
+        label = "farmerPillBorder",
+    )
+    val selectedBg = if (isDarkScreen) Color(0xFFDCEFE3) else Color(0xFF28332D)
+    val selectedIconInk = if (isDarkScreen) EmeraldPrimary else AccentGreen
+    val selectedTextInk = if (isDarkScreen) Color(0xFF0E1A13) else Color.White
+    val unselectedInk = if (isDarkScreen) Color(0xFF4B5D53) else Color.White.copy(alpha = 0.65f)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -74,8 +94,9 @@ fun FarmerFloatingPillNavBar(
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            color = FarmerPillBarBg,
+            color = pillBg,
             shape = RoundedCornerShape(999.dp),
+            border = BorderStroke(1.dp, pillBorder),
             shadowElevation = 10.dp,
             tonalElevation = 0.dp,
             modifier = Modifier
@@ -93,12 +114,12 @@ fun FarmerFloatingPillNavBar(
                     val selected = tab == currentTab
                     val badge = if (tab == FarmerTab.REQUESTS) requestsBadgeCount else 0
                     val bg by animateColorAsState(
-                        targetValue = if (selected) FarmerPillSelectedBg else Color.Transparent,
+                        targetValue = if (selected) selectedBg else Color.Transparent,
                         animationSpec = tween(200),
                         label = "farmerTabBg",
                     )
                     val tint by animateColorAsState(
-                        targetValue = if (selected) FarmerPillSelectedInk else FarmerPillUnselectedInk,
+                        targetValue = if (selected) selectedTextInk else unselectedInk,
                         animationSpec = tween(200),
                         label = "farmerTabTint",
                     )
@@ -136,14 +157,14 @@ fun FarmerFloatingPillNavBar(
                                 Icon(
                                     imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                                     contentDescription = tab.label,
-                                    tint = tint,
+                                    tint = if (selected) selectedIconInk else tint,
                                     modifier = Modifier.size(21.dp),
                                 )
                             }
                             if (selected) {
                                 Text(
                                     text = tab.label,
-                                    color = tint,
+                                    color = selectedTextInk,
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp,
