@@ -582,7 +582,7 @@ internal fun NeedsAttentionCard(
     }
 }
 
-/** [7] TODAY'S ORDER CARD (Accept/Decline disabled when offline, buttons >= 48dp) */
+/** [7] TODAY'S ORDER CARD (Accept/Decline + Packed/Dispatched/Ready/Handover, buttons >= 48dp) */
 @Composable
 internal fun TodayOrderCard(
     order: MarketplaceOrder,
@@ -590,16 +590,29 @@ internal fun TodayOrderCard(
     isUpdating: Boolean = false,
     onAccept: () -> Unit,
     onDecline: () -> Unit,
+    onAdvanceTracking: (stage: String) -> Unit = {},
+    onMarkReady: () -> Unit = {},
+    onCompleteHandover: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val nf = NumberFormat.getNumberInstance(IndianLocale)
     val unitLabel = "${order.unit}${if (order.quantity != 1) "s" else ""}"
-    val paymentLabel = when (order.paymentOption.lowercase()) {
+    val st = order.status.trim().lowercase()
+    val stage = com.krishinest_ai.ui.nursery.orders.effectiveOrderStage(order)
+    val stageTint = when (stage) {
+        "requested" -> Sun
+        "confirmed" -> Color(0xFF0284C7)
+        "packed" -> Color(0xFF4F46E5)
+        "dispatched" -> Color(0xFF7C3AED)
+        "ready", "delivered" -> AccentGreen
+        else -> colors.error
+    }
+    val paymentLabel = when (order.paymentOption.trim().lowercase()) {
         "online", "upi", "prepaid" -> "Online"
         else -> "Pay at nursery"
     }
-    val statusLabel = order.status.replaceFirstChar(Char::uppercase)
+    val statusLabel = stage.replaceFirstChar(Char::uppercase)
     val cropText = order.crop.ifBlank { "Order" }
     var confirmDecline by remember { mutableStateOf(false) }
 
@@ -612,62 +625,125 @@ internal fun TodayOrderCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = order.requestCode,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = colors.primary,
+                )
+                Surface(color = stageTint.copy(alpha = 0.16f), shape = RoundedCornerShape(8.dp)) {
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = stageTint,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
             Text(
-                text = order.requestCode,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = colors.primary,
-            )
-            Text(
-                text = "$cropText - ${nf.format(order.quantity)} $unitLabel - Rs ${nf.format(order.totalAmount.toInt())}",
+                text = "$cropText - ${nf.format(order.quantity)} $unitLabel - ₹${nf.format(order.totalAmount.toInt())}",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.onSurface,
             )
             Text(
-                text = "Status: $statusLabel   Payment: $paymentLabel",
+                text = "${order.farmerName} · Payment: $paymentLabel",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
             )
-            if (order.status == "requested") {
-                Spacer(Modifier.height(2.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(
-                        onClick = onAccept,
-                        enabled = isOnline && !isUpdating,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    ) {
-                        if (isUpdating) {
-                            CircularProgressIndicator(
-                                color = colors.onPrimary,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp),
+            when (st) {
+                "requested" -> {
+                    Spacer(Modifier.height(2.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(
+                            onClick = onAccept,
+                            enabled = isOnline && !isUpdating,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) {
+                            if (isUpdating) {
+                                CircularProgressIndicator(
+                                    color = colors.onPrimary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            } else {
+                                Text(stringResource(R.string.btn_accept), fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { confirmDecline = true },
+                            enabled = isOnline && !isUpdating,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, if (isOnline && !isUpdating) colors.outline else colors.outlineVariant),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.btn_decline),
+                                color = if (isOnline && !isUpdating) colors.error else colors.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold,
                             )
-                        } else {
-                            Text(stringResource(R.string.btn_accept), fontWeight = FontWeight.SemiBold)
                         }
                     }
-                    OutlinedButton(
-                        onClick = { confirmDecline = true },
-                        enabled = isOnline && !isUpdating,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, if (isOnline && !isUpdating) colors.outline else colors.outlineVariant),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.btn_decline),
-                            color = if (isOnline && !isUpdating) colors.error else colors.onSurfaceVariant,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                }
+                "confirmed" -> {
+                    Spacer(Modifier.height(2.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        if (stage !in setOf("packed", "dispatched")) {
+                            OutlinedButton(
+                                onClick = { onAdvanceTracking("packed") },
+                                enabled = isOnline && !isUpdating,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                            ) {
+                                Text(if (isUpdating) "Saving…" else "Mark packed", fontWeight = FontWeight.SemiBold)
+                            }
+                        } else if (stage == "packed") {
+                            OutlinedButton(
+                                onClick = { onAdvanceTracking("dispatched") },
+                                enabled = isOnline && !isUpdating,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                            ) {
+                                Text(if (isUpdating) "Saving…" else "Dispatched", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        Button(
+                            onClick = onMarkReady,
+                            enabled = isOnline && !isUpdating,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                        ) {
+                            if (isUpdating) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                            else Text("Mark ready", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
-                if (!isOnline) {
-                    Text(
-                        text = stringResource(R.string.connect_to_act),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                    )
+                "ready" -> {
+                    Spacer(Modifier.height(2.dp))
+                    Button(
+                        onClick = onCompleteHandover,
+                        enabled = isOnline && !isUpdating,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                    ) {
+                        if (isUpdating) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                        else Text("Complete handover / Delivered", fontWeight = FontWeight.Bold)
+                    }
                 }
+            }
+            if (!isOnline && st in setOf("requested", "confirmed", "ready")) {
+                Text(
+                    text = stringResource(R.string.connect_to_act),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                )
             }
         }
     }
