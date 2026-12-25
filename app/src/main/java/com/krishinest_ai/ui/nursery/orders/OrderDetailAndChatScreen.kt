@@ -48,6 +48,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -142,6 +143,10 @@ fun OrderDetailScreen(
                     IconButton(onClick = onOpenChat) { Icon(Icons.Filled.Chat, "Open chat") }
                 }
             }
+        }
+
+        if (busy) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
         actionError?.let { err ->
@@ -294,11 +299,19 @@ fun OrderDetailScreen(
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             ) { Text("Decline", color = colors.error) }
                             Button(
-                                onClick = { onUpdateStatus("confirmed", "", false, "Order accepted!") { actionError = it } },
+                                onClick = { actionError = null; onUpdateStatus("confirmed", "", false, "Order accepted!") { actionError = it } },
                                 enabled = isOnline && !busy,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                            ) { Text("Accept order", fontWeight = FontWeight.Bold) }
+                            ) {
+                                if (busy) {
+                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Updating…", fontWeight = FontWeight.Bold)
+                                } else {
+                                    Text("Accept order", fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                         "confirmed" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
@@ -310,25 +323,31 @@ fun OrderDetailScreen(
                             val stage = order.fulfilmentStage
                             if (stage !in setOf("packed", "dispatched")) {
                                 OutlinedButton(
-                                    onClick = { onAdvanceTracking("packed") { actionError = it } },
+                                    onClick = { actionError = null; onAdvanceTracking("packed") { actionError = it } },
                                     enabled = isOnline && !busy,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                                ) { Text("Packed") }
+                                ) { Text(if (busy) "Saving…" else "Packed") }
                             } else if (stage == "packed") {
                                 OutlinedButton(
-                                    onClick = { onAdvanceTracking("dispatched") { actionError = it } },
+                                    onClick = { actionError = null; onAdvanceTracking("dispatched") { actionError = it } },
                                     enabled = isOnline && !busy,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                                ) { Text("Dispatched") }
+                                ) { Text(if (busy) "Saving…" else "Dispatched") }
                             }
                             Button(
-                                onClick = { onUpdateStatus("ready", "", false, "Order marked ready!") { actionError = it } },
+                                onClick = { actionError = null; onUpdateStatus("ready", "", false, "Order marked ready!") { actionError = it } },
                                 enabled = isOnline && !busy,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                            ) { Text("Mark ready", fontWeight = FontWeight.Bold) }
+                            ) {
+                                if (busy) {
+                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                                } else {
+                                    Text("Mark ready", fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                         "ready" -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
@@ -338,12 +357,20 @@ fun OrderDetailScreen(
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) { Text("Cancel", color = colors.error) }
                             Button(
-                                onClick = { showHandoverConfirm = true },
+                                onClick = { actionError = null; showHandoverConfirm = true },
                                 enabled = isOnline && !busy,
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                            ) { Text("Complete handover", fontWeight = FontWeight.Bold) }
+                            ) {
+                                if (busy) {
+                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Completing…", fontWeight = FontWeight.Bold)
+                                } else {
+                                    Text("Complete handover", fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
                 }
@@ -366,10 +393,12 @@ fun OrderDetailScreen(
             dismissButton = { TextButton(onClick = { reasonPrompt = null }) { Text("Back") } },
             confirmButton = {
                 TextButton(
+                    enabled = reasonText.isNotBlank() && !busy,
                     onClick = {
                         val cleaned = reasonText.trim()
                         if (cleaned.isBlank()) return@TextButton
                         reasonPrompt = null
+                        actionError = null
                         onUpdateStatus(targetStatus, cleaned, false, "Order $targetStatus.") { actionError = it }
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = colors.error),

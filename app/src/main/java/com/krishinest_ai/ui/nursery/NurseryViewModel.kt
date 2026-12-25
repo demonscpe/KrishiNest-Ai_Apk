@@ -73,6 +73,12 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
     private val _syncConflicts = MutableStateFlow<List<QueuedMutation>>(emptyList())
     val syncConflicts: StateFlow<List<QueuedMutation>> = _syncConflicts.asStateFlow()
 
+    @Volatile
+    private var ordersMutationEpoch: Long = 0L
+
+    @Volatile
+    private var requestsMutationEpoch: Long = 0L
+
     private val _settings = MutableStateFlow(
         ProfileSettingsState(
             lowDataMode = sessionStore.lowDataMode,
@@ -386,6 +392,8 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
             }
 
             flushOfflineQueue(token)
+            val startOrdersEpoch = ordersMutationEpoch
+            val startRequestsEpoch = requestsMutationEpoch
 
             coroutineScope {
                 val metaDef = async { api.getProfileMeta(token) }
@@ -436,9 +444,18 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                 }
                 val seeds = (seedsRes as? ApiResult.Success)?.data ?: _state.value.seeds
                 val issues = (issuesRes as? ApiResult.Success)?.data ?: _state.value.issues
-                val orders = (ordersRes as? ApiResult.Success)?.data ?: _state.value.allOrders
+                // Never let an older in-flight refresh revert a newer order/request mutation
+                val orders = if (ordersMutationEpoch == startOrdersEpoch) {
+                    (ordersRes as? ApiResult.Success)?.data ?: _state.value.allOrders
+                } else {
+                    _state.value.allOrders
+                }
                 val listings = (listingsRes as? ApiResult.Success)?.data ?: _state.value.listings
-                val plantReqs = (plantReqRes as? ApiResult.Success)?.data ?: _state.value.plantRequests
+                val plantReqs = if (requestsMutationEpoch == startRequestsEpoch) {
+                    (plantReqRes as? ApiResult.Success)?.data ?: _state.value.plantRequests
+                } else {
+                    _state.value.plantRequests
+                }
                 val alerts = (alertsRes as? ApiResult.Success)?.data ?: _state.value.alerts
 
                 if (anySuccess) {
@@ -510,6 +527,72 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
         cashCollected = true,
     )
 
+    private fun applyUpdatedOrderImmediately(updated: MarketplaceOrder, successMsg: String) {
+        ordersMutationEpoch++
+        val cur = _state.value
+        val nextOrders = if (cur.allOrders.any { it.id == updated.id }) {
+            cur.allOrders.map { if (it.id == updated.id) updated else it }
+        } else {
+            listOf(updated) + cur.allOrders
+        }
+        cache.saveSnapshot(
+            batches = cur.batches,
+            sheds = cur.sheds,
+            seeds = cur.seeds,
+            orders = nextOrders,
+            listings = cur.listings,
+            requests = cur.plantRequests,
+            issues = cur.issues,
+            alerts = cur.alerts,
+        )
+        _state.value = computeDashboard(
+            current = cur.copy(updatingOrderId = null, actionMessage = successMsg, errorMessage = null),
+            batches = cur.batches,
+            sheds = cur.sheds,
+            seeds = cur.seeds,
+            issues = cur.issues,
+            orders = nextOrders,
+            listings = cur.listings,
+            plantRequests = cur.plantRequests,
+            reviews = cur.reviews,
+            alerts = cur.alerts,
+            weather = cur.weather,
+        )
+    }
+
+    private fun applyUpdatedPlantRequestImmediately(updated: PlantRequestItem, successMsg: String) {
+        requestsMutationEpoch++
+        val cur = _state.value
+        val nextReqs = if (cur.plantRequests.any { it.id == updated.id }) {
+            cur.plantRequests.map { if (it.id == updated.id) updated else it }
+        } else {
+            listOf(updated) + cur.plantRequests
+        }
+        cache.saveSnapshot(
+            batches = cur.batches,
+            sheds = cur.sheds,
+            seeds = cur.seeds,
+            orders = cur.allOrders,
+            listings = cur.listings,
+            requests = nextReqs,
+            issues = cur.issues,
+            alerts = cur.alerts,
+        )
+        _state.value = computeDashboard(
+            current = cur.copy(actionMessage = successMsg, errorMessage = null),
+            batches = cur.batches,
+            sheds = cur.sheds,
+            seeds = cur.seeds,
+            issues = cur.issues,
+            orders = cur.allOrders,
+            listings = cur.listings,
+            plantRequests = nextReqs,
+            reviews = cur.reviews,
+            alerts = cur.alerts,
+            weather = cur.weather,
+        )
+    }
+
     private fun updateOrder(
         orderId: String,
         status: String,
@@ -530,7 +613,7 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
             _state.value = _state.value.copy(updatingOrderId = orderId)
             when (val res = api.updateOrderStatus(token, orderId, status, reason = reason, cashCollected = cashCollected)) {
                 is ApiResult.Success -> {
-                    _state.value = _state.value.copy(updatingOrderId = null, actionMessage = successMsg)
+                    applyUpdatedOrderImmediately(res.data, successMsg)
                     refresh(silent = true)
                     onDone()
                 }
@@ -565,16 +648,17 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
             _marketBusy.value = true
+            _state.value = _state.value.copy(updatingOrderId = orderId)
             when (val res = backendService.updateOrderTracking(token, orderId, stage, note)) {
                 is ApiResult.Success -> {
                     _marketBusy.value = false
-                    _state.value = _state.value.copy(actionMessage = "Order marked ${stage}.")
+                    applyUpdatedOrderImmediately(res.data, "Order marked ${stage}.")
                     refresh(silent = true)
                     onDone()
                 }
                 is ApiResult.Error -> {
                     _marketBusy.value = false
-                    _state.value = _state.value.copy(errorMessage = res.message)
+                    _state.value = _state.value.copy(updatingOrderId = null, errorMessage = res.message)
                     onError(res.message)
                 }
             }
@@ -603,7 +687,7 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
             when (val res = backendService.updatePlantRequest(token, requestId, status, message, photoFileIds)) {
                 is ApiResult.Success -> {
                     _marketBusy.value = false
-                    _state.value = _state.value.copy(actionMessage = "Plant request updated.")
+                    applyUpdatedPlantRequestImmediately(res.data, "Plant request updated.")
                     refresh(silent = true)
                     onDone()
                 }
@@ -1802,6 +1886,8 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
             val updated = cache.loadQueue().map { if (it.id == item.id) resetItem else it }
             cache.saveQueue(updated)
             flushOfflineQueue(token)
+            val startOrdersEpoch = ordersMutationEpoch
+            val startRequestsEpoch = requestsMutationEpoch
             refresh(silent = true)
         }
     }

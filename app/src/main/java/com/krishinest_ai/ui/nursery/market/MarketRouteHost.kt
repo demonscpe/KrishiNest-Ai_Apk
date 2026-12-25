@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,12 +21,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.krishinest_ai.data.MarketplaceOrder
@@ -58,6 +59,7 @@ import com.krishinest_ai.ui.nursery.orders.PlantRequestsSegmentBody
 import com.krishinest_ai.ui.nursery.orders.ThreadChatScreen
 import com.krishinest_ai.ui.nursery.qr.QrCenterScreen
 import com.krishinest_ai.ui.theme.AccentGreen
+import com.krishinest_ai.ui.theme.EmeraldPrimary
 
 private sealed class MarketSubRoute {
     data object Main : MarketSubRoute()
@@ -69,6 +71,13 @@ private sealed class MarketSubRoute {
     data class RequestChat(val requestId: String) : MarketSubRoute()
     data class QrCenter(val tabIndex: Int, val listingId: String? = null) : MarketSubRoute()
 }
+
+private data class MarketSegmentSpec(
+    val idx: Int,
+    val label: String,
+    val badgeCount: Int = 0,
+    val highlightBadge: Boolean = false,
+)
 
 /**
  * Unified Market Hub under the 5-tab navbar ([ Home | Batches | Market | Nursery | Profile ]):
@@ -109,35 +118,71 @@ fun MarketRouteHost(
         is MarketSubRoute.Main -> {
             Column(modifier = Modifier.fillMaxSize().background(colors.background)) {
                 Surface(color = colors.background, shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
-                    Column {
+                    Column(modifier = Modifier.padding(bottom = 8.dp)) {
+                        // Modern top bar with status subtitle + tonal action buttons
                         Row(
-                            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Market", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
-                                Box(
-                                    modifier = Modifier.size(9.dp).background(
-                                        if (state.isOnline) AccentGreen else colors.outline,
-                                        CircleShape,
-                                    ),
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "Market",
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.onBackground,
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .background(if (state.isOnline) AccentGreen else colors.outline, CircleShape),
+                                    )
+                                }
+                                Text(
+                                    text = if (state.isOnline) "Sales, orders, listings & reviews" else "Offline · Viewing cached sales",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
                                 )
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { route = MarketSubRoute.QrCenter(0) }) {
-                                    Icon(Icons.Filled.QrCode2, "QR Center")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Surface(
+                                    color = colors.primaryContainer.copy(alpha = 0.7f),
+                                    shape = CircleShape,
+                                ) {
+                                    IconButton(
+                                        onClick = { route = MarketSubRoute.QrCenter(0) },
+                                        modifier = Modifier.size(42.dp),
+                                    ) {
+                                        Icon(Icons.Filled.QrCode2, "QR Center", tint = colors.primary, modifier = Modifier.size(20.dp))
+                                    }
                                 }
                                 Box(
-                                    modifier = Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onOpenAlerts),
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.surfaceVariant)
+                                        .clickable(onClick = onOpenAlerts),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(Icons.Filled.Notifications, "Notifications")
+                                    Icon(Icons.Filled.Notifications, "Notifications", tint = colors.onSurface, modifier = Modifier.size(20.dp))
                                     if (state.unreadAlertsCount > 0) {
                                         Surface(
                                             color = colors.error,
                                             shape = CircleShape,
-                                            modifier = Modifier.align(Alignment.TopEnd).offset(x = (-5).dp, y = 7.dp).widthIn(min = 18.dp).height(18.dp),
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .offset(x = 2.dp, y = (-2).dp)
+                                                .widthIn(min = 18.dp)
+                                                .height(18.dp),
                                         ) {
                                             Box(Modifier.padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
                                                 Text(
@@ -152,28 +197,86 @@ fun MarketRouteHost(
                             }
                         }
 
+                        // Modern Pill Segmented Navigation Strip
                         val segments = listOf(
-                            0 to "Insights",
-                            1 to (if (state.newOrdersCount > 0) "Orders (${state.newOrdersCount})" else "Orders"),
-                            2 to (if (state.newPlantRequestsCount > 0) "Requests (${state.newPlantRequestsCount})" else "Requests"),
-                            3 to "Listings (${state.listings.size})",
-                            4 to "Reviews (${state.reviews.size})",
+                            MarketSegmentSpec(0, "Insights"),
+                            MarketSegmentSpec(1, "Orders", state.newOrdersCount, highlightBadge = state.newOrdersCount > 0),
+                            MarketSegmentSpec(2, "Requests", state.newPlantRequestsCount, highlightBadge = state.newPlantRequestsCount > 0),
+                            MarketSegmentSpec(3, "Listings", state.listings.size),
+                            MarketSegmentSpec(4, "Reviews", state.reviews.size),
                         )
                         Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            segments.forEach { (idx, label) ->
-                                FilterChip(
-                                    selected = segment == idx,
-                                    onClick = { segment = idx },
-                                    label = { Text(label, fontWeight = if (segment == idx) FontWeight.Bold else FontWeight.Medium) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = colors.primary,
-                                        selectedLabelColor = colors.onPrimary,
-                                    ),
-                                )
+                            segments.forEach { spec ->
+                                val selected = segment == spec.idx
+                                Surface(
+                                    onClick = { segment = spec.idx },
+                                    color = if (selected) EmeraldPrimary else colors.surfaceVariant,
+                                    shape = RoundedCornerShape(99.dp),
+                                    modifier = Modifier.heightIn(min = 38.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = spec.label,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            ),
+                                            color = if (selected) Color.White else colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                        if (spec.badgeCount > 0) {
+                                            Surface(
+                                                color = when {
+                                                    selected -> Color.White.copy(alpha = 0.24f)
+                                                    spec.highlightBadge -> colors.error
+                                                    else -> colors.surface
+                                                },
+                                                shape = CircleShape,
+                                                modifier = Modifier.widthIn(min = 20.dp).height(20.dp),
+                                            ) {
+                                                Box(Modifier.padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+                                                    Text(
+                                                        text = if (spec.badgeCount > 99) "99+" else spec.badgeCount.toString(),
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                        color = when {
+                                                            selected -> Color.White
+                                                            spec.highlightBadge -> colors.onError
+                                                            else -> colors.onSurfaceVariant
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
+                        }
+                    }
+                }
+
+                if (!state.isOnline) {
+                    Surface(color = colors.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Filled.CloudOff, null, modifier = Modifier.size(14.dp), tint = colors.onSurfaceVariant)
+                            Text(
+                                text = "Offline — viewing cached market data. Changes require internet.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -379,9 +482,9 @@ fun MarketRouteHost(
             onDismissRequest = { quickDeclineOrder = null },
             title = { Text("Decline ${order.requestCode}?") },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (order.paymentStatus == "paid") {
-                        Text("Refund will be started automatically for this paid order.", color = colors.error)
+                        Text("Refund will be started automatically for this paid order.", color = colors.error, style = MaterialTheme.typography.bodySmall)
                     }
                     AppTextField(value = quickReason, onValueChange = { quickReason = it }, label = "Decline reason (required)")
                 }

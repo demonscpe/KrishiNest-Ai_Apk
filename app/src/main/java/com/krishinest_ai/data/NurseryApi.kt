@@ -25,7 +25,7 @@ class NurseryApi(
         status: String,
         reason: String = "",
         cashCollected: Boolean = false,
-    ) = service.updateOrderStatus(token, orderId, status, reason, cashCollected)
+    ): ApiResult<MarketplaceOrder> = service.updateOrderStatus(token, orderId, status, reason, cashCollected)
 
     suspend fun toggleListingVisibility(token: String, batchId: String, published: Boolean) =
         service.toggleListingVisibility(token, batchId, published)

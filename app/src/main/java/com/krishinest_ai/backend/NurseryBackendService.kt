@@ -768,71 +768,72 @@ class NurseryBackendService(
             }
         }
 
+    private fun parseOrderJson(o: JSONObject): MarketplaceOrder {
+        val id = o.optString("id")
+        val reqCode = o.optString("req_id")
+            .ifBlank { o.optString("request_code") }
+            .ifBlank { "KN-${id.takeLast(6).uppercase()}" }
+        val amount = when {
+            o.has("subtotal") && !o.isNull("subtotal") -> o.optDouble("subtotal", 0.0)
+            o.has("total_amount") && !o.isNull("total_amount") -> o.optDouble("total_amount", 0.0)
+            else -> 0.0
+        }
+        val tsObj = o.optJSONObject("fulfilment_timestamps")
+        val tsMap = buildMap<String, String> {
+            tsObj?.keys()?.forEach { k ->
+                val v = tsObj.optString(k)
+                if (v.isNotBlank() && v != "null") put(k, v)
+            }
+        }
+        val payOpt = o.optString("payment_option", "pay_at_nursery")
+        val st = o.optString("status", "requested")
+        fun JSONObject.optStr(key: String): String =
+            if (!has(key) || isNull(key)) "" else optString(key).takeUnless { it == "null" }.orEmpty()
+
+        return MarketplaceOrder(
+            id = id,
+            requestCode = reqCode,
+            farmerName = o.optString("farmer_name", "Farmer"),
+            phone = o.optString("phone", ""),
+            crop = o.optString("crop", ""),
+            variety = o.optString("variety", ""),
+            quantity = o.optInt("quantity", 0),
+            unit = o.optString("unit", "plant"),
+            totalAmount = amount,
+            status = st,
+            fulfilment = o.optString("fulfilment", "pickup"),
+            paymentOption = payOpt,
+            nurseryUnread = o.optInt("nursery_unread", 0),
+            createdAt = o.optString("created_at", ""),
+            batchId = o.optStr("batch_id"),
+            listingId = o.optStr("listing_id"),
+            plants = o.optInt("plants", o.optInt("quantity", 0)),
+            unitPrice = o.optDouble("unit_price", 0.0),
+            address = o.optStr("address"),
+            notes = o.optStr("notes"),
+            paymentStatus = o.optStr("payment_status").ifBlank { if (payOpt == "online") "unpaid" else "pay_at_nursery" },
+            paymentMethod = o.optStr("payment_method"),
+            paymentReference = o.optStr("payment_reference"),
+            paidAt = o.optStr("paid_at"),
+            refundedAt = o.optStr("refunded_at"),
+            refundReference = o.optStr("refund_reference"),
+            refundReason = o.optStr("refund_reason"),
+            fulfilmentStage = o.optStr("fulfilment_stage").ifBlank { st },
+            fulfilmentTimestamps = tsMap,
+            trackingNote = o.optStr("tracking_note"),
+            rejectionReason = o.optStr("rejection_reason"),
+            cancellationReason = o.optStr("cancellation_reason"),
+            invoiceNumber = o.optStr("invoice_number"),
+            nurseryContact = o.optStr("nursery_contact"),
+            updatedAt = o.optStr("updated_at").ifBlank { o.optStr("created_at") },
+        )
+    }
+
     /** Matches Backend/app/modules/marketplace/orders.py (req_id, subtotal, plants, payment_option) */
     suspend fun listOrders(token: String): ApiResult<List<MarketplaceOrder>> =
         http.request("GET", "/marketplace/orders", token) { text ->
             val arr = BackendHttpClient.parseArray(text)
-            List(arr.length()) { i ->
-                val o = arr.getJSONObject(i)
-                val id = o.optString("id")
-                val reqCode = o.optString("req_id")
-                    .ifBlank { o.optString("request_code") }
-                    .ifBlank { "KN-${id.takeLast(6).uppercase()}" }
-                val amount = when {
-                    o.has("subtotal") && !o.isNull("subtotal") -> o.optDouble("subtotal", 0.0)
-                    o.has("total_amount") && !o.isNull("total_amount") -> o.optDouble("total_amount", 0.0)
-                    else -> 0.0
-                }
-                val tsObj = o.optJSONObject("fulfilment_timestamps")
-                val tsMap = buildMap<String, String> {
-                    tsObj?.keys()?.forEach { k ->
-                        val v = tsObj.optString(k)
-                        if (v.isNotBlank() && v != "null") put(k, v)
-                    }
-                }
-                val payOpt = o.optString("payment_option", "pay_at_nursery")
-                val st = o.optString("status", "requested")
-                fun JSONObject.optStr(key: String): String =
-                    if (!has(key) || isNull(key)) "" else optString(key).takeUnless { it == "null" }.orEmpty()
-
-                MarketplaceOrder(
-                    id = id,
-                    requestCode = reqCode,
-                    farmerName = o.optString("farmer_name", "Farmer"),
-                    phone = o.optString("phone", ""),
-                    crop = o.optString("crop", ""),
-                    variety = o.optString("variety", ""),
-                    quantity = o.optInt("quantity", 0),
-                    unit = o.optString("unit", "plant"),
-                    totalAmount = amount,
-                    status = st,
-                    fulfilment = o.optString("fulfilment", "pickup"),
-                    paymentOption = payOpt,
-                    nurseryUnread = o.optInt("nursery_unread", 0),
-                    createdAt = o.optString("created_at", ""),
-                    batchId = o.optStr("batch_id"),
-                    listingId = o.optStr("listing_id"),
-                    plants = o.optInt("plants", o.optInt("quantity", 0)),
-                    unitPrice = o.optDouble("unit_price", 0.0),
-                    address = o.optStr("address"),
-                    notes = o.optStr("notes"),
-                    paymentStatus = o.optStr("payment_status").ifBlank { if (payOpt == "online") "unpaid" else "pay_at_nursery" },
-                    paymentMethod = o.optStr("payment_method"),
-                    paymentReference = o.optStr("payment_reference"),
-                    paidAt = o.optStr("paid_at"),
-                    refundedAt = o.optStr("refunded_at"),
-                    refundReference = o.optStr("refund_reference"),
-                    refundReason = o.optStr("refund_reason"),
-                    fulfilmentStage = o.optStr("fulfilment_stage").ifBlank { st },
-                    fulfilmentTimestamps = tsMap,
-                    trackingNote = o.optStr("tracking_note"),
-                    rejectionReason = o.optStr("rejection_reason"),
-                    cancellationReason = o.optStr("cancellation_reason"),
-                    invoiceNumber = o.optStr("invoice_number"),
-                    nurseryContact = o.optStr("nursery_contact"),
-                    updatedAt = o.optStr("updated_at").ifBlank { o.optStr("created_at") },
-                )
-            }
+            List(arr.length()) { i -> parseOrderJson(arr.getJSONObject(i)) }
         }
 
     suspend fun updateOrderStatus(
@@ -841,13 +842,15 @@ class NurseryBackendService(
         status: String,
         reason: String = "",
         cashCollected: Boolean = false,
-    ): ApiResult<Unit> {
+    ): ApiResult<MarketplaceOrder> {
         val body = JSONObject()
             .put("status", status)
             .put("reason", reason.trim())
             .put("cash_collected", cashCollected)
             .put("cod_collected", cashCollected)
-        return http.request("PATCH", "/marketplace/orders/$orderId", token, body) { _ -> }
+        return http.request("PATCH", "/marketplace/orders/$orderId", token, body) { text ->
+            parseOrderJson(JSONObject(text))
+        }
     }
 
     suspend fun updateOrderTracking(
@@ -855,11 +858,13 @@ class NurseryBackendService(
         orderId: String,
         stage: String,
         note: String = "",
-    ): ApiResult<Unit> {
+    ): ApiResult<MarketplaceOrder> {
         val body = JSONObject()
             .put("stage", stage)
             .put("note", note.trim())
-        return http.request("PATCH", "/marketplace/orders/$orderId/tracking", token, body) { _ -> }
+        return http.request("PATCH", "/marketplace/orders/$orderId/tracking", token, body) { text ->
+            parseOrderJson(JSONObject(text))
+        }
     }
 
     suspend fun downloadOrderPdf(
@@ -923,40 +928,41 @@ class NurseryBackendService(
         batchId: String,
     ): ApiResult<Unit> = http.request("DELETE", "/marketplace/my-listings/$batchId", token) { _ -> }
 
+    private fun parsePlantRequestJson(p: JSONObject): PlantRequestItem {
+        fun JSONObject.optStr(key: String): String =
+            if (!has(key) || isNull(key)) "" else optString(key).takeUnless { it == "null" }.orEmpty()
+        val updatesArr = p.optJSONArray("updates") ?: JSONArray()
+        val updates = List(updatesArr.length()) { j ->
+            val u = updatesArr.getJSONObject(j)
+            val pIds = u.optJSONArray("photo_file_ids") ?: JSONArray()
+            PlantRequestProgressUpdate(
+                status = u.optStr("status"),
+                message = u.optStr("message"),
+                photoFileIds = List(pIds.length()) { k -> pIds.optString(k) }.filter { it.isNotBlank() },
+                actorRole = u.optStr("actor_role").ifBlank { "nursery" },
+                createdAt = u.optStr("created_at"),
+            )
+        }
+        return PlantRequestItem(
+            id = p.optString("id"),
+            crop = p.optString("crop", "Plant"),
+            farmerName = p.optString("farmer_name", "Farmer"),
+            quantity = p.optInt("quantity", 0),
+            nurseryUnread = p.optInt("nursery_unread", 0),
+            status = p.optString("status", "requested"),
+            variety = p.optStr("variety"),
+            neededWithinDays = p.optInt("needed_within_days", 30),
+            notes = p.optStr("notes"),
+            updates = updates,
+            createdAt = p.optStr("created_at"),
+            updatedAt = p.optStr("updated_at"),
+        )
+    }
+
     suspend fun listPlantRequests(token: String): ApiResult<List<PlantRequestItem>> =
         http.request("GET", "/marketplace/plant-requests", token) { text ->
             val arr = BackendHttpClient.parseArray(text)
-            List(arr.length()) { i ->
-                val p = arr.getJSONObject(i)
-                fun JSONObject.optStr(key: String): String =
-                    if (!has(key) || isNull(key)) "" else optString(key).takeUnless { it == "null" }.orEmpty()
-                val updatesArr = p.optJSONArray("updates") ?: JSONArray()
-                val updates = List(updatesArr.length()) { j ->
-                    val u = updatesArr.getJSONObject(j)
-                    val pIds = u.optJSONArray("photo_file_ids") ?: JSONArray()
-                    PlantRequestProgressUpdate(
-                        status = u.optStr("status"),
-                        message = u.optStr("message"),
-                        photoFileIds = List(pIds.length()) { k -> pIds.optString(k) }.filter { it.isNotBlank() },
-                        actorRole = u.optStr("actor_role").ifBlank { "nursery" },
-                        createdAt = u.optStr("created_at"),
-                    )
-                }
-                PlantRequestItem(
-                    id = p.optString("id"),
-                    crop = p.optString("crop", "Plant"),
-                    farmerName = p.optString("farmer_name", "Farmer"),
-                    quantity = p.optInt("quantity", 0),
-                    nurseryUnread = p.optInt("nursery_unread", 0),
-                    status = p.optString("status", "requested"),
-                    variety = p.optStr("variety"),
-                    neededWithinDays = p.optInt("needed_within_days", 30),
-                    notes = p.optStr("notes"),
-                    updates = updates,
-                    createdAt = p.optStr("created_at"),
-                    updatedAt = p.optStr("updated_at"),
-                )
-            }
+            List(arr.length()) { i -> parsePlantRequestJson(arr.getJSONObject(i)) }
         }
 
     suspend fun updatePlantRequest(
@@ -965,12 +971,14 @@ class NurseryBackendService(
         status: String?,
         message: String,
         photoFileIds: List<String> = emptyList(),
-    ): ApiResult<Unit> {
+    ): ApiResult<PlantRequestItem> {
         val body = JSONObject()
             .put("message", message.trim())
             .put("photo_file_ids", JSONArray(photoFileIds.take(5)))
         if (!status.isNullOrBlank()) body.put("status", status)
-        return http.request("PATCH", "/marketplace/plant-requests/$requestId", token, body) { _ -> }
+        return http.request("PATCH", "/marketplace/plant-requests/$requestId", token, body) { text ->
+            parsePlantRequestJson(JSONObject(text))
+        }
     }
 
     suspend fun listNurseryReviews(publicId: String): ApiResult<List<NurseryReviewItem>> {

@@ -4,7 +4,6 @@ import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,6 +63,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -80,6 +80,8 @@ import com.krishinest_ai.data.NurseryHomeState
 import com.krishinest_ai.ui.components.AppTextField
 import com.krishinest_ai.ui.components.PrimaryButton
 import com.krishinest_ai.ui.theme.AccentGreen
+import com.krishinest_ai.ui.theme.EmeraldDeep
+import com.krishinest_ai.ui.theme.EmeraldPrimary
 import com.krishinest_ai.ui.theme.Sun
 import java.text.NumberFormat
 import java.util.Locale
@@ -106,6 +108,9 @@ fun MarketListingsTab(
     var filter by rememberSaveable { mutableStateOf("all") }
     var sort by rememberSaveable { mutableStateOf(ListingSort.NEWEST) }
 
+    val publishedCount = remember(state.listings) { state.listings.count { it.computedStatus == "published" } }
+    val hiddenCount = remember(state.listings) { state.listings.count { it.computedStatus == "hidden" } }
+
     val filtered = remember(state.listings, search, filter, sort) {
         val term = search.trim().lowercase()
         val list = state.listings.filter { l ->
@@ -125,8 +130,39 @@ fun MarketListingsTab(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 124.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Compact summary strip
+            item {
+                Surface(
+                    color = colors.primaryContainer.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${state.listings.size} total · $publishedCount live · $hiddenCount hidden",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = EmeraldPrimary,
+                        )
+                        Text(
+                            text = sort.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            // Search bar (scrolls cleanly with list so cards get full screen height)
+            item {
                 AppTextField(
                     value = search,
                     onValueChange = { search = it },
@@ -135,59 +171,79 @@ fun MarketListingsTab(
                     imeAction = ImeAction.Search,
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(
-                    "all" to "All",
-                    "published" to "Published",
-                    "hidden" to "Hidden",
-                    "out_of_stock" to "Out of stock",
-                    "batch_closed" to "Batch closed",
-                ).forEach { (k, label) ->
-                    FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(label) })
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Sort:", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                ListingSort.entries.forEach { s ->
-                    FilterChip(selected = sort == s, onClick = { sort = s }, label = { Text(s.label) })
+
+            // Filter & Sort rows
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(
+                            "all" to "All",
+                            "published" to "Published",
+                            "hidden" to "Hidden",
+                            "out_of_stock" to "Out of stock",
+                            "batch_closed" to "Closed",
+                        ).forEach { (k, label) ->
+                            FilterChip(
+                                selected = filter == k,
+                                onClick = { filter = k },
+                                label = { Text(label, maxLines = 1) },
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Sort:", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        ListingSort.entries.forEach { s ->
+                            FilterChip(
+                                selected = sort == s,
+                                onClick = { sort = s },
+                                label = { Text(s.label, maxLines = 1) },
+                            )
+                        }
+                    }
                 }
             }
 
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 120.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (filtered.isEmpty()) {
-                    item {
-                        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(Icons.Filled.LocalFlorist, null, tint = colors.primary, modifier = Modifier.size(32.dp))
-                                Text(
-                                    text = if (state.listings.isEmpty()) "List a ready batch for farmers to order" else "No matching listings",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                )
-                                PrimaryButton(text = "+ New listing", onClick = { onOpenListingEditor(null) })
+            if (filtered.isEmpty()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            Modifier.padding(22.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Surface(color = colors.primaryContainer, shape = RoundedCornerShape(14.dp), modifier = Modifier.size(52.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Filled.LocalFlorist, null, tint = colors.primary, modifier = Modifier.size(28.dp))
+                                }
                             }
+                            Text(
+                                text = if (state.listings.isEmpty()) "List a ready batch for farmers to order" else "No matching listings",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            )
+                            PrimaryButton(text = "+ New listing", onClick = { onOpenListingEditor(null) })
                         }
                     }
-                } else {
-                    items(filtered, key = { it.id }) { item ->
-                        PremiumListingCard(
-                            listing = item,
-                            onClick = { onOpenListingDetail(item) },
-                            onEdit = { onOpenListingEditor(item) },
-                            onQr = { onOpenQrForListing(item) },
-                            onTogglePublish = { pub -> onTogglePublish(item.batchId, pub) },
-                        )
-                    }
+                }
+            } else {
+                items(filtered, key = { it.id }) { item ->
+                    PremiumListingCard(
+                        listing = item,
+                        onClick = { onOpenListingDetail(item) },
+                        onEdit = { onOpenListingEditor(item) },
+                        onQr = { onOpenQrForListing(item) },
+                        onTogglePublish = { pub -> onTogglePublish(item.batchId, pub) },
+                    )
                 }
             }
         }
@@ -195,10 +251,13 @@ fun MarketListingsTab(
         ExtendedFloatingActionButton(
             onClick = { onOpenListingEditor(null) },
             icon = { Icon(Icons.Filled.Add, null) },
-            text = { Text("New listing") },
-            containerColor = colors.primary,
-            contentColor = colors.onPrimary,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 104.dp),
+            text = { Text("New listing", fontWeight = FontWeight.Bold) },
+            containerColor = EmeraldPrimary,
+            contentColor = Color.White,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 18.dp, bottom = 104.dp),
         )
     }
 }
@@ -222,76 +281,138 @@ private fun PremiumListingCard(
 
     Card(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = colors.surface),
         border = BorderStroke(1.dp, colors.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-                    Surface(color = colors.primaryContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.size(44.dp)) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.LocalFlorist, null, tint = colors.primary)
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Top metadata row: Status + Orders + Rating (gives crop title full width below)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(color = chipColor.copy(alpha = 0.16f), shape = RoundedCornerShape(99.dp)) {
+                    Text(
+                        text = chipLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = chipColor,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${listing.openOrders + listing.deliveredOrders} orders",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    if (listing.averageRating != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Icon(Icons.Filled.Star, null, tint = Sun, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = "${listing.averageRating} (${listing.reviewCount})",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            )
                         }
                     }
-                    Column {
-                        Text(
-                            text = "${listing.crop}${if (listing.variety.isNotBlank()) " · ${listing.variety}" else ""}",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "${listOf(listing.space, listing.section).filter { it.isNotBlank() }.joinToString(" / ").ifBlank { "Batch" }} · ${nf.format(listing.plantCount)} in stock",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
+                }
+            }
+
+            // Crop & Location Header
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Surface(color = colors.primaryContainer, shape = RoundedCornerShape(14.dp), modifier = Modifier.size(46.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.LocalFlorist, null, tint = colors.primary, modifier = Modifier.size(22.dp))
                     }
                 }
-                Surface(color = chipColor.copy(alpha = 0.16f), shape = RoundedCornerShape(10.dp)) {
-                    Text(chipLabel, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = chipColor, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "${listing.crop}${if (listing.variety.isNotBlank()) " · ${listing.variety}" else ""}",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${listOf(listing.space, listing.section).filter { it.isNotBlank() }.joinToString(" / ").ifBlank { "Batch" }} · ${nf.format(listing.plantCount)} in stock",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(
-                    text = "Rs %.2f / plant".format(listing.pricePerPlant) + (listing.pricePerTray?.let { "  |  Rs %.2f / tray".format(it) }.orEmpty()),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.primary,
-                )
-                Text("Min ${nf.format(listing.minimumPlants)}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("${listing.openOrders + listing.deliveredOrders} orders", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                if (listing.averageRating != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Icon(Icons.Filled.Star, null, tint = Sun, modifier = Modifier.size(14.dp))
-                        Text("${listing.averageRating} (${listing.reviewCount})", style = MaterialTheme.typography.labelSmall)
-                    }
+            // Pricing Strip
+            Surface(
+                color = colors.surfaceVariant.copy(alpha = 0.6f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "₹%.2f / plant".format(listing.pricePerPlant) +
+                            (listing.pricePerTray?.let { "  ·  ₹%.2f / tray".format(it) }.orEmpty()),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = EmeraldPrimary,
+                    )
+                    Text(
+                        text = "Min ${nf.format(listing.minimumPlants)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = colors.onSurfaceVariant,
+                    )
                 }
             }
 
-            HorizontalDivider(color = colors.outlineVariant)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
+
+            // Action Footer
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Switch(
                         checked = listing.published,
                         onCheckedChange = onTogglePublish,
                         enabled = listing.batchStatus == "active" && listing.plantCount > 0,
                     )
-                    Text(if (listing.published) "Published" else "Hidden", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        text = if (listing.published) "Live" else "Hidden",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (listing.published) EmeraldPrimary else colors.onSurfaceVariant,
+                    )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = onEdit, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.heightIn(min = 40.dp)) {
-                        Icon(Icons.Filled.Edit, null, modifier = Modifier.size(16.dp))
-                        Text(" Edit", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onEdit,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier.heightIn(min = 40.dp),
+                    ) {
+                        Icon(Icons.Filled.Edit, null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Edit", style = MaterialTheme.typography.labelMedium)
                     }
-                    OutlinedButton(onClick = onQr, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp), modifier = Modifier.heightIn(min = 40.dp)) {
-                        Icon(Icons.Filled.QrCode2, null, modifier = Modifier.size(16.dp))
-                        Text(" QR", style = MaterialTheme.typography.labelMedium)
+                    OutlinedButton(
+                        onClick = onQr,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier.heightIn(min = 40.dp),
+                    ) {
+                        Icon(Icons.Filled.QrCode2, null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("QR", style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -335,11 +456,18 @@ fun ListingDetailScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                    Text("${listing.crop} Listing", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = "${listing.crop} Listing",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 Row {
                     IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, "Edit listing") }
-                    IconButton(onClick = { showDeleteConfirm = true }, enabled = !busy) { Icon(Icons.Filled.Delete, "Delete listing", tint = colors.error) }
+                    IconButton(onClick = { showDeleteConfirm = true }, enabled = !busy) {
+                        Icon(Icons.Filled.Delete, "Delete listing", tint = colors.error)
+                    }
                 }
             }
         }
@@ -349,27 +477,61 @@ fun ListingDetailScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // Emerald Hero Card
             item {
-                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.primaryContainer), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("${listing.crop}${if (listing.variety.isNotBlank()) " · ${listing.variety}" else ""}", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-                        Text("Status: ${listing.computedStatus.replace("_", " ").replaceFirstChar(Char::uppercase)}" + (listing.averageRating?.let { " · ★ $it (${listing.reviewCount})" }.orEmpty()), style = MaterialTheme.typography.bodySmall)
+                Surface(shape = RoundedCornerShape(20.dp), shadowElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .background(Brush.linearGradient(listOf(EmeraldPrimary, EmeraldDeep)))
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(color = Color.White.copy(alpha = 0.2f), shape = RoundedCornerShape(99.dp)) {
+                                Text(
+                                    text = listing.computedStatus.replace("_", " ").replaceFirstChar(Char::uppercase),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                            listing.averageRating?.let {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Icon(Icons.Filled.Star, null, tint = Sun, modifier = Modifier.size(16.dp))
+                                    Text("$it (${listing.reviewCount})", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
+                                }
+                            }
+                        }
+                        Text(
+                            text = "${listing.crop}${if (listing.variety.isNotBlank()) " · ${listing.variety}" else ""}",
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                        )
+                        Text(
+                            text = "₹%.2f / plant · ${nf.format(listing.plantCount)} in stock".format(listing.pricePerPlant),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.9f),
+                        )
                     }
                 }
             }
             item {
-                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Pricing & Minimums", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
-                        Text("Price per plant: Rs %.2f".format(listing.pricePerPlant), style = MaterialTheme.typography.bodyMedium)
-                        listing.pricePerTray?.let { Text("Price per tray: Rs %.2f".format(it), style = MaterialTheme.typography.bodyMedium) }
+                        Text("Price per plant: ₹%.2f".format(listing.pricePerPlant), style = MaterialTheme.typography.bodyMedium)
+                        listing.pricePerTray?.let { Text("Price per tray: ₹%.2f".format(it), style = MaterialTheme.typography.bodyMedium) }
                         Text("Minimum order: ${nf.format(listing.minimumPlants)} plants", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         Text("Farmer contact: ${listing.contact}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                 }
             }
             item {
-                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Live Batch Stock", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
                         Text("Available now: ${nf.format(listing.plantCount)} plants", style = MaterialTheme.typography.bodyMedium)
@@ -379,7 +541,7 @@ fun ListingDetailScreen(
                 }
             }
             item {
-                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("Orders on this listing (${recentOrders.size})", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
@@ -396,7 +558,7 @@ fun ListingDetailScreen(
                 }
             }
             item {
-                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Share & Print QR", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -404,10 +566,11 @@ fun ListingDetailScreen(
                                 onClick = {
                                     val share = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, "$nurseryName: ${listing.crop} (${listing.variety}) at Rs %.2f/plant — $listingUrl".format(listing.pricePerPlant))
+                                        putExtra(Intent.EXTRA_TEXT, "$nurseryName: ${listing.crop} (${listing.variety}) at ₹%.2f/plant — $listingUrl".format(listing.pricePerPlant))
                                     }
                                     runCatching { context.startActivity(Intent.createChooser(share, "Share listing")) }
                                 },
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             ) {
                                 Icon(Icons.Filled.Share, null, modifier = Modifier.size(16.dp))
@@ -415,6 +578,7 @@ fun ListingDetailScreen(
                             }
                             OutlinedButton(
                                 onClick = { clipboard.setText(AnnotatedString(listingUrl)) },
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             ) {
                                 Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(16.dp))
@@ -422,6 +586,7 @@ fun ListingDetailScreen(
                             }
                             OutlinedButton(
                                 onClick = onOpenQr,
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             ) {
                                 Icon(Icons.Filled.Print, null, modifier = Modifier.size(16.dp))
@@ -445,6 +610,7 @@ fun ListingDetailScreen(
                     onClick = { onTogglePublish(!listing.published) },
                     enabled = !busy && (listing.published || (listing.batchStatus == "active" && listing.plantCount > 0)),
                     shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                     modifier = Modifier.weight(1f).heightIn(min = 50.dp),
                 ) {
                     Text(if (listing.published) "Hide listing" else "Publish", fontWeight = FontWeight.Bold)
@@ -499,7 +665,10 @@ fun ListingEditorScreen(
 
     Column(modifier = Modifier.fillMaxSize().background(colors.background)) {
         Surface(color = colors.background, shadowElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
-            Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 IconButton(onClick = onBack, enabled = !saving) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 Text(if (existing == null) "New Listing" else "Edit Listing", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
             }
@@ -507,7 +676,7 @@ fun ListingEditorScreen(
 
         Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // Card 1: Batch
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
+            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("1. Batch", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
                     if (eligibleBatches.isEmpty()) {
@@ -518,7 +687,7 @@ fun ListingEditorScreen(
                                 FilterChip(
                                     selected = b.id == selectedBatchId,
                                     onClick = { if (existing == null) { selectedBatchId = b.id; localError = null; onClearError() } },
-                                    label = { Text("${b.crop} (${b.plantCount})") },
+                                    label = { Text("${b.crop} (${b.plantCount})", maxLines = 1) },
                                 )
                             }
                         }
@@ -529,18 +698,20 @@ fun ListingEditorScreen(
                 }
             }
 
-            // Card 2: Pricing
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
+            // Card 2: Pricing (2-column row for plant & tray prices)
+            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("2. Pricing & minimum order", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
-                    AppTextField(value = pricePlantText, onValueChange = { pricePlantText = it; localError = null; onClearError() }, label = "Price per plant (Rs, up to 2 decimals)", keyboardType = KeyboardType.Decimal)
-                    AppTextField(value = priceTrayText, onValueChange = { priceTrayText = it; localError = null; onClearError() }, label = "Price per tray (optional)", keyboardType = KeyboardType.Decimal)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AppTextField(value = pricePlantText, onValueChange = { pricePlantText = it; localError = null; onClearError() }, label = "₹ / plant", keyboardType = KeyboardType.Decimal, modifier = Modifier.weight(1f))
+                        AppTextField(value = priceTrayText, onValueChange = { priceTrayText = it; localError = null; onClearError() }, label = "₹ / tray (opt)", keyboardType = KeyboardType.Decimal, modifier = Modifier.weight(1f))
+                    }
                     AppTextField(value = minPlantsText, onValueChange = { minPlantsText = it.filter(Char::isDigit); localError = null; onClearError() }, label = "Minimum plants per order", keyboardType = KeyboardType.Number)
                 }
             }
 
             // Card 3: Contact
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
+            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("3. Contact", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
                     AppTextField(value = contact, onValueChange = { contact = it; localError = null; onClearError() }, label = "Phone / WhatsApp for farmers")
@@ -548,7 +719,7 @@ fun ListingEditorScreen(
             }
 
             // Card 4: Visibility
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
+            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("4. Visibility", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
@@ -612,10 +783,11 @@ fun ListingEditorScreen(
                     },
                     enabled = !saving && eligibleBatches.isNotEmpty(),
                     shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) {
                     if (saving) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
                         Spacer(Modifier.width(8.dp))
                         Text("Saving…", fontWeight = FontWeight.Bold)
                     } else {

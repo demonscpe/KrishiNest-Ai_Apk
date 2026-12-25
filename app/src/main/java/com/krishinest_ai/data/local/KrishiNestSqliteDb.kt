@@ -266,6 +266,9 @@ class KrishiNestSqliteDb private constructor(context: Context) :
         replaceEntityTable(
             "orders",
             orders.map { o ->
+                val tsJson = JSONObject().apply {
+                    o.fulfilmentTimestamps.forEach { (k, v) -> put(k, v) }
+                }
                 Triple(
                     o.id,
                     o.createdAt,
@@ -283,7 +286,28 @@ class KrishiNestSqliteDb private constructor(context: Context) :
                         .put("fulfilment", o.fulfilment)
                         .put("paymentOption", o.paymentOption)
                         .put("nurseryUnread", o.nurseryUnread)
-                        .put("createdAt", o.createdAt),
+                        .put("createdAt", o.createdAt)
+                        .put("batchId", o.batchId)
+                        .put("listingId", o.listingId)
+                        .put("plants", o.plants)
+                        .put("unitPrice", o.unitPrice)
+                        .put("address", o.address)
+                        .put("notes", o.notes)
+                        .put("paymentStatus", o.paymentStatus)
+                        .put("paymentMethod", o.paymentMethod)
+                        .put("paymentReference", o.paymentReference)
+                        .put("paidAt", o.paidAt)
+                        .put("refundedAt", o.refundedAt)
+                        .put("refundReference", o.refundReference)
+                        .put("refundReason", o.refundReason)
+                        .put("fulfilmentStage", o.fulfilmentStage)
+                        .put("fulfilmentTimestamps", tsJson)
+                        .put("trackingNote", o.trackingNote)
+                        .put("rejectionReason", o.rejectionReason)
+                        .put("cancellationReason", o.cancellationReason)
+                        .put("invoiceNumber", o.invoiceNumber)
+                        .put("nurseryContact", o.nurseryContact)
+                        .put("updatedAt", o.updatedAt),
                 )
             },
         )
@@ -434,6 +458,15 @@ class KrishiNestSqliteDb private constructor(context: Context) :
     }
 
     fun loadOrders(): List<MarketplaceOrder> = queryEntityTable("orders").map { o ->
+        val payOpt = o.optString("paymentOption", "pay_at_nursery")
+        val st = o.optString("status", "requested")
+        val tsObj = o.optJSONObject("fulfilmentTimestamps")
+        val tsMap = buildMap<String, String> {
+            tsObj?.keys()?.forEach { k ->
+                val v = tsObj.optString(k)
+                if (v.isNotBlank() && v != "null") put(k, v)
+            }
+        }
         MarketplaceOrder(
             id = o.optString("id"),
             requestCode = o.optString("requestCode"),
@@ -444,11 +477,32 @@ class KrishiNestSqliteDb private constructor(context: Context) :
             quantity = o.optInt("quantity"),
             unit = o.optString("unit", "plant"),
             totalAmount = o.optDouble("totalAmount"),
-            status = o.optString("status"),
+            status = st,
             fulfilment = o.optString("fulfilment"),
-            paymentOption = o.optString("paymentOption"),
+            paymentOption = payOpt,
             nurseryUnread = o.optInt("nurseryUnread"),
             createdAt = o.optString("createdAt"),
+            batchId = o.optString("batchId"),
+            listingId = o.optString("listingId"),
+            plants = o.optInt("plants", o.optInt("quantity")),
+            unitPrice = o.optDouble("unitPrice", 0.0),
+            address = o.optString("address"),
+            notes = o.optString("notes"),
+            paymentStatus = o.optString("paymentStatus").ifBlank { if (payOpt == "online") "unpaid" else "pay_at_nursery" },
+            paymentMethod = o.optString("paymentMethod"),
+            paymentReference = o.optString("paymentReference"),
+            paidAt = o.optString("paidAt"),
+            refundedAt = o.optString("refundedAt"),
+            refundReference = o.optString("refundReference"),
+            refundReason = o.optString("refundReason"),
+            fulfilmentStage = o.optString("fulfilmentStage").ifBlank { st },
+            fulfilmentTimestamps = tsMap,
+            trackingNote = o.optString("trackingNote"),
+            rejectionReason = o.optString("rejectionReason"),
+            cancellationReason = o.optString("cancellationReason"),
+            invoiceNumber = o.optString("invoiceNumber"),
+            nurseryContact = o.optString("nurseryContact"),
+            updatedAt = o.optString("updatedAt").ifBlank { o.optString("createdAt") },
         )
     }
 

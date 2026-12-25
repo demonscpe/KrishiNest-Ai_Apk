@@ -38,6 +38,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -402,7 +403,7 @@ fun OrdersSegmentBody(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         ) {
             Text(
-                text = "${state.newOrdersCount} new  |  ${state.allOrders.count { it.status == "ready" }} ready  |  Rs ${nf.format(pendingCash.toLong())} pending",
+                text = "${state.newOrdersCount} new  |  ${state.allOrders.count { it.status == "ready" }} ready  |  ₹${nf.format(pendingCash.toLong())} pending",
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.onPrimaryContainer,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -596,7 +597,7 @@ private fun OrderListCard(
                 color = colors.onSurfaceVariant,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Rs ${nf.format(order.totalAmount.toLong())}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                Text("₹${nf.format(order.totalAmount.toLong())}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                 Surface(color = payColor.copy(alpha = 0.16f), shape = RoundedCornerShape(8.dp)) {
                     Text(payLabel, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = payColor, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
                 }
@@ -611,7 +612,11 @@ private fun OrderListCard(
                         Text("Decline", color = colors.error)
                     }
                     Button(onClick = onAccept, enabled = isOnline && !busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
-                        Text("Accept", fontWeight = FontWeight.Bold)
+                        if (busy) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                        } else {
+                            Text("Accept", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
