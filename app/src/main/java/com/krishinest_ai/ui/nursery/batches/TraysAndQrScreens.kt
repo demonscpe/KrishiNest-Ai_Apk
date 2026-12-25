@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -355,16 +357,19 @@ fun StageChangeSheet(
     onDismiss: () -> Unit,
     onConfirm: (newStage: String, note: String) -> Unit,
 ) {
-    var selected by remember { mutableStateOf(nextStageAfter(currentStage) ?: currentStage) }
+    var selected by remember { mutableStateOf((nextStageAfter(currentStage) ?: currentStage).trim().lowercase()) }
     var note by remember { mutableStateOf("") }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Change Growth Stage", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 listOf("sown" to "Sown", "germination" to "Germination", "seedling" to "Seedling", "ready" to "Ready")
                     .forEach { (k, lbl) ->
-                        FilterChip(selected = selected == k, onClick = { selected = k }, label = { Text(lbl) })
+                        FilterChip(selected = selected == k, onClick = { selected = k }, label = { Text(lbl, maxLines = 1, softWrap = false) })
                     }
             }
             AppTextField(value = note, onValueChange = { note = it }, label = "Optional observation note", imeAction = ImeAction.Done)

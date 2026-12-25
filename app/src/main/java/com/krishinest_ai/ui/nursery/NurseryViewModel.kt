@@ -67,6 +67,12 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
     private val _spaceSaving = MutableStateFlow(false)
     val spaceSaving: StateFlow<Boolean> = _spaceSaving.asStateFlow()
 
+    private val _batchSaving = MutableStateFlow(false)
+    val batchSaving: StateFlow<Boolean> = _batchSaving.asStateFlow()
+
+    private val _updatingBatchId = MutableStateFlow<String?>(null)
+    val updatingBatchId: StateFlow<String?> = _updatingBatchId.asStateFlow()
+
     private val _marketBusy = MutableStateFlow(false)
     val marketBusy: StateFlow<Boolean> = _marketBusy.asStateFlow()
 
@@ -78,6 +84,9 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
 
     @Volatile
     private var requestsMutationEpoch: Long = 0L
+
+    @Volatile
+    private var batchesMutationEpoch: Long = 0L
 
     private val _settings = MutableStateFlow(
         ProfileSettingsState(
@@ -394,6 +403,7 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
             flushOfflineQueue(token)
             val startOrdersEpoch = ordersMutationEpoch
             val startRequestsEpoch = requestsMutationEpoch
+            val startBatchesEpoch = batchesMutationEpoch
 
             coroutineScope {
                 val metaDef = async { api.getProfileMeta(token) }
@@ -438,7 +448,11 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
 
                 val sheds = (shedsRes as? ApiResult.Success)?.data ?: _state.value.sheds
                 val shedNames = sheds.associate { it.id to it.name }
-                val rawBatches = (batchesRes as? ApiResult.Success)?.data ?: _state.value.batches
+                val rawBatches = if (batchesMutationEpoch == startBatchesEpoch) {
+                    (batchesRes as? ApiResult.Success)?.data ?: _state.value.batches
+                } else {
+                    _state.value.batches
+                }
                 val batches = rawBatches.map { b ->
                     if (b.shedName.isBlank()) b.copy(shedName = shedNames[b.shedId].orEmpty()) else b
                 }
@@ -1430,6 +1444,41 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private fun applySavedBatchImmediately(updated: NurseryBatch, successMsg: String) {
+        batchesMutationEpoch++
+        val cur = _state.value
+        val shedName = updated.shedName.ifBlank { cur.sheds.find { it.id == updated.shedId }?.name.orEmpty() }
+        val normalized = updated.copy(shedName = shedName)
+        val nextBatches = if (cur.batches.any { it.id == normalized.id }) {
+            cur.batches.map { if (it.id == normalized.id) normalized else it }
+        } else {
+            listOf(normalized) + cur.batches
+        }
+        cache.saveSnapshot(
+            batches = nextBatches,
+            sheds = cur.sheds,
+            seeds = cur.seeds,
+            orders = cur.allOrders,
+            listings = cur.listings,
+            requests = cur.plantRequests,
+            issues = cur.issues,
+            alerts = cur.alerts,
+        )
+        _state.value = computeDashboard(
+            current = cur.copy(actionMessage = successMsg, errorMessage = null),
+            batches = nextBatches,
+            sheds = cur.sheds,
+            seeds = cur.seeds,
+            issues = cur.issues,
+            orders = cur.allOrders,
+            listings = cur.listings,
+            plantRequests = cur.plantRequests,
+            reviews = cur.reviews,
+            alerts = cur.alerts,
+            weather = cur.weather,
+        )
+    }
+
     fun saveBatchFull(
         existingId: String?,
         batchName: String,
@@ -1452,10 +1501,14 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
         photoFileIds: List<String>,
         notes: String,
         revision: Int?,
+        successMessage: String? = null,
+        onError: (String) -> Unit = {},
         onConflict409: () -> Unit,
         onDone: () -> Unit,
     ) {
         viewModelScope.launch {
+            val cleanStage = stage.trim().lowercase().ifBlank { "sown" }
+            val cleanStatus = status.trim().lowercase().ifBlank { "active" }
             val payload = backendService.buildBatchPayload(
                 batchName = batchName,
                 crop = crop,
@@ -1469,10 +1522,10 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                 plantCount = plantCount,
                 trayCount = trayCount,
                 plantsPerTray = plantsPerTray,
-                stage = stage,
+                stage = cleanStage,
                 shedId = shedId,
                 section = section,
-                status = status,
+                status = cleanStatus,
                 seedLotId = seedLotId,
                 photoFileIds = photoFileIds,
                 notes = notes,
@@ -1498,17 +1551,30 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
 
-            val token = resolveToken() ?: return@launch
-            when (val res = backendService.saveBatchRaw(token, existingId, payload)) {
+            val token = resolveToken() ?: run {
+                val msg = "Session expired — please sign in again."
+                _state.value = _state.value.copy(errorMessage = msg)
+                onError(msg)
+                return@launch
+            }
+            _batchSaving.value = true
+            _updatingBatchId.value = existingId ?: "__new__"
+            _state.value = _state.value.copy(errorMessage = null)
+            when (val res = backendService.saveBatchReturning(token, existingId, payload)) {
                 is ApiResult.Success -> {
-                    _state.value = _state.value.copy(
-                        actionMessage = if (existingId.isNullOrBlank()) "Batch created!" else "Batch updated!",
-                    )
+                    _batchSaving.value = false
+                    _updatingBatchId.value = null
+                    val msg = successMessage ?: if (existingId.isNullOrBlank()) "Batch created!" else "Batch updated!"
+                    applySavedBatchImmediately(res.data, msg)
                     refresh(silent = true)
                     onDone()
                 }
                 is ApiResult.Error -> {
+                    _batchSaving.value = false
+                    _updatingBatchId.value = null
                     if (res.statusCode == 409) {
+                        refresh(silent = true)
+                        onError(res.message)
                         onConflict409()
                     } else if (res.isNetworkError) {
                         val kind = if (existingId.isNullOrBlank()) "create_batch" else "update_batch"
@@ -1528,22 +1594,38 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                         onDone()
                     } else {
                         _state.value = _state.value.copy(errorMessage = res.message)
+                        onError(res.message)
                     }
                 }
             }
         }
     }
 
-    fun deleteBatch(batchId: String, onDone: () -> Unit) {
+    fun deleteBatch(batchId: String, onError: (String) -> Unit = {}, onDone: () -> Unit) {
         viewModelScope.launch {
-            val token = resolveToken() ?: return@launch
+            val token = resolveToken() ?: run {
+                val msg = "Session expired — please sign in again."
+                _state.value = _state.value.copy(errorMessage = msg)
+                onError(msg)
+                return@launch
+            }
+            _batchSaving.value = true
+            _updatingBatchId.value = batchId
             when (val res = backendService.deleteBatch(token, batchId)) {
                 is ApiResult.Success -> {
+                    batchesMutationEpoch++
+                    _batchSaving.value = false
+                    _updatingBatchId.value = null
                     _state.value = _state.value.copy(actionMessage = "Batch deleted.")
                     refresh(silent = true)
                     onDone()
                 }
-                is ApiResult.Error -> _state.value = _state.value.copy(errorMessage = res.message)
+                is ApiResult.Error -> {
+                    _batchSaving.value = false
+                    _updatingBatchId.value = null
+                    _state.value = _state.value.copy(errorMessage = res.message)
+                    onError(res.message)
+                }
             }
         }
     }
@@ -1553,9 +1635,19 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
         newStage: String = batch.growthStage,
         newStatus: String = batch.status,
         noteAppend: String = "",
+        onError: (String) -> Unit = {},
         onConflict409: () -> Unit = {},
         onDone: () -> Unit = {},
     ) {
+        val cleanStage = newStage.trim().lowercase()
+        val cleanStatus = newStatus.trim().lowercase()
+        val successMsg = when {
+            cleanStatus == "closed" && batch.status.trim().lowercase() != "closed" -> "Batch closed."
+            cleanStatus == "active" && batch.status.trim().lowercase() == "closed" -> "Batch reopened!"
+            cleanStage != batch.growthStage.trim().lowercase() ->
+                "Stage moved to ${cleanStage.replaceFirstChar(Char::uppercase)}!"
+            else -> "Batch updated!"
+        }
         val mergedNotes = listOf(batch.notes, noteAppend).filter { it.isNotBlank() }.joinToString("\n")
         saveBatchFull(
             existingId = batch.id,
@@ -1571,14 +1663,16 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
             plantCount = batch.plantCount,
             trayCount = batch.trayCount,
             plantsPerTray = batch.plantsPerTray,
-            stage = newStage,
+            stage = cleanStage,
             shedId = batch.shedId,
             section = batch.section,
-            status = newStatus,
+            status = cleanStatus,
             seedLotId = batch.seedLotId,
             photoFileIds = batch.photoFileIds,
             notes = mergedNotes,
             revision = batch.revision,
+            successMessage = successMsg,
+            onError = onError,
             onConflict409 = onConflict409,
             onDone = onDone,
         )
@@ -1908,6 +2002,7 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
             flushOfflineQueue(token)
             val startOrdersEpoch = ordersMutationEpoch
             val startRequestsEpoch = requestsMutationEpoch
+            val startBatchesEpoch = batchesMutationEpoch
             refresh(silent = true)
         }
     }

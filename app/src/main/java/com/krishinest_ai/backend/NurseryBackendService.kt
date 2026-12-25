@@ -68,41 +68,42 @@ class NurseryBackendService(
             )
         }
 
+    private fun parseBatchJson(b: JSONObject): NurseryBatch {
+        val photos = b.optJSONArray("photo_file_ids") ?: JSONArray()
+        val plantCount = b.optInt("plant_count", 0)
+        val trayCount = if (b.has("tray_count") && !b.isNull("tray_count")) b.optInt("tray_count") else null
+        val perTray = if (b.has("plants_per_tray") && !b.isNull("plants_per_tray")) b.optInt("plants_per_tray") else null
+        return NurseryBatch(
+            id = b.optString("id"),
+            batchName = b.optString("batch_name", ""),
+            crop = b.optString("crop", "Crop"),
+            variety = b.optString("variety", ""),
+            growthStage = b.optString("growth_stage", "seedling").trim().lowercase().ifBlank { "seedling" },
+            plantCount = plantCount,
+            shedId = b.optString("shed_id", ""),
+            shedName = b.optString("shed_name", ""),
+            section = b.optString("section", ""),
+            status = b.optString("status", "active").trim().lowercase().ifBlank { "active" },
+            isSample = b.optBoolean("is_sample", false),
+            expectedReadyDate = b.optString("expected_ready_date").takeIf { it.isNotBlank() && it != "null" },
+            sowingDate = b.optString("sowing_date").takeIf { it.isNotBlank() && it != "null" },
+            plantingDate = b.optString("planting_date").takeIf { it.isNotBlank() && it != "null" },
+            seasonalSuitability = b.optString("seasonal_suitability").takeUnless { it == "null" }.orEmpty(),
+            seedQuantity = b.optInt("seed_quantity", plantCount.coerceAtLeast(1)),
+            germinatedCount = b.optInt("germinated_count", plantCount),
+            trayCount = trayCount,
+            plantsPerTray = perTray,
+            seedLotId = b.optString("seed_lot_id").takeIf { it.isNotBlank() && it != "null" },
+            notes = b.optString("notes").takeUnless { it == "null" }.orEmpty(),
+            revision = b.optInt("revision", 1),
+            photoFileIds = List(photos.length()) { j -> photos.optString(j) },
+        )
+    }
+
     suspend fun listBatches(token: String): ApiResult<List<NurseryBatch>> =
         http.request("GET", "/nursery/batches", token) { text ->
             val arr = BackendHttpClient.parseArray(text)
-            List(arr.length()) { i ->
-                val b = arr.getJSONObject(i)
-                val photos = b.optJSONArray("photo_file_ids") ?: JSONArray()
-                val plantCount = b.optInt("plant_count", 0)
-                val trayCount = if (b.has("tray_count") && !b.isNull("tray_count")) b.optInt("tray_count") else null
-                val perTray = if (b.has("plants_per_tray") && !b.isNull("plants_per_tray")) b.optInt("plants_per_tray") else null
-                NurseryBatch(
-                    id = b.optString("id"),
-                    batchName = b.optString("batch_name", ""),
-                    crop = b.optString("crop", "Crop"),
-                    variety = b.optString("variety", ""),
-                    growthStage = b.optString("growth_stage", "seedling"),
-                    plantCount = plantCount,
-                    shedId = b.optString("shed_id", ""),
-                    shedName = b.optString("shed_name", ""),
-                    section = b.optString("section", ""),
-                    status = b.optString("status", "active"),
-                    isSample = b.optBoolean("is_sample", false),
-                    expectedReadyDate = b.optString("expected_ready_date").takeIf { it.isNotBlank() && it != "null" },
-                    sowingDate = b.optString("sowing_date").takeIf { it.isNotBlank() && it != "null" },
-                    plantingDate = b.optString("planting_date").takeIf { it.isNotBlank() && it != "null" },
-                    seasonalSuitability = b.optString("seasonal_suitability").takeUnless { it == "null" }.orEmpty(),
-                    seedQuantity = b.optInt("seed_quantity", plantCount.coerceAtLeast(1)),
-                    germinatedCount = b.optInt("germinated_count", plantCount),
-                    trayCount = trayCount,
-                    plantsPerTray = perTray,
-                    seedLotId = b.optString("seed_lot_id").takeIf { it.isNotBlank() && it != "null" },
-                    notes = b.optString("notes").takeUnless { it == "null" }.orEmpty(),
-                    revision = b.optInt("revision", 1),
-                    photoFileIds = List(photos.length()) { j -> photos.optString(j) },
-                )
-            }
+            List(arr.length()) { i -> parseBatchJson(arr.getJSONObject(i)) }
         }
 
     suspend fun listSheds(token: String): ApiResult<List<NurseryShed>> =
@@ -243,6 +244,18 @@ class NurseryBackendService(
         return http.request(method, path, token, body) { _ -> }
     }
 
+    suspend fun saveBatchReturning(
+        token: String,
+        batchId: String?,
+        body: JSONObject,
+    ): ApiResult<NurseryBatch> {
+        val path = if (batchId.isNullOrBlank()) "/nursery/batches" else "/nursery/batches/$batchId"
+        val method = if (batchId.isNullOrBlank()) "POST" else "PUT"
+        return http.request(method, path, token, body) { text ->
+            parseBatchJson(JSONObject(text))
+        }
+    }
+
     fun buildBatchPayload(
         batchName: String = "",
         crop: String,
@@ -277,10 +290,10 @@ class NurseryBackendService(
             .put("seed_quantity", safeSeeds)
             .put("germinated_count", safeGerminated)
             .put("plant_count", safePlants)
-            .put("growth_stage", stage)
+            .put("growth_stage", stage.trim().lowercase().ifBlank { "sown" })
             .put("shed_id", shedId.trim())
             .put("section", section.trim())
-            .put("status", status)
+            .put("status", status.trim().lowercase().ifBlank { "active" })
             .put("is_sample", false)
             .put("photo_file_ids", JSONArray(photoFileIds.take(5)))
             .put("notes", notes.trim())

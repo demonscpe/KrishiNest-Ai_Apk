@@ -115,6 +115,9 @@ fun BatchDetailScreen(
     batch: NurseryBatch,
     homeState: NurseryHomeState,
     defaultContact: String,
+    busy: Boolean = false,
+    actionError: String? = null,
+    onClearError: () -> Unit = {},
     onBack: () -> Unit,
     onEditBatch: () -> Unit,
     onOpenTrays: () -> Unit,
@@ -123,6 +126,7 @@ fun BatchDetailScreen(
     onScanTray: () -> Unit,
     onStageChange: (newStage: String, note: String) -> Unit,
     onCloseBatch: (reason: String) -> Unit,
+    onReopenBatch: () -> Unit = {},
     onDeleteBatch: () -> Unit,
     onToggleListing: (published: Boolean) -> Unit,
     onCreateListing: (pricePerPlant: Double, pricePerTray: Double?, minPlants: Int, contact: String) -> Unit,
@@ -143,7 +147,11 @@ fun BatchDetailScreen(
     val seedLot = remember(homeState.seeds, batch.seedLotId) { homeState.seeds.find { it.id == batch.seedLotId } }
     val listing: MyListing? = remember(homeState.listings, batch.id) { homeState.listings.find { it.batchId == batch.id } }
     val batchOrders = remember(homeState.allOrders, batch) {
-        homeState.allOrders.filter { it.status in setOf("requested", "confirmed", "ready") && it.crop.equals(batch.crop, true) }
+        homeState.allOrders.filter { o ->
+            val activeOrder = o.status.trim().lowercase() in setOf("requested", "confirmed", "ready")
+            val matchesBatch = if (o.batchId.isNotBlank()) o.batchId == batch.id else o.crop.equals(batch.crop, true)
+            activeOrder && matchesBatch
+        }
     }
 
     var predictionText by remember { mutableStateOf<String?>(null) }
@@ -184,12 +192,24 @@ fun BatchDetailScreen(
                 }
                 Row {
                     IconButton(onClick = onEditBatch) { Icon(Icons.Filled.Edit, "Edit batch") }
-                    if (batch.status == "active") {
-                        IconButton(onClick = { showCloseSheet = true }) { Icon(Icons.Filled.Archive, "Close batch") }
+                    if (batch.status.trim().lowercase() == "active") {
+                        IconButton(onClick = { showCloseSheet = true }, enabled = !busy) { Icon(Icons.Filled.Archive, "Close batch") }
                     }
-                    IconButton(onClick = { showDeleteConfirm = true }, enabled = homeState.isOnline) {
+                    IconButton(onClick = { showDeleteConfirm = true }, enabled = homeState.isOnline && !busy) {
                         Icon(Icons.Filled.Delete, "Delete batch", tint = colors.error)
                     }
+                }
+            }
+        }
+
+        if (busy) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        actionError?.let { err ->
+            Surface(color = colors.errorContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = RoundedCornerShape(12.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(err, color = colors.onErrorContainer, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onClearError) { Text("Dismiss", color = colors.error) }
                 }
             }
         }
@@ -227,9 +247,11 @@ fun BatchDetailScreen(
 
             // [2] STAGE TRACKER
             item {
-                val stages = listOf("sown" to "Sown", "germination" to "Germ", "seedling" to "Seedling", "ready" to "Ready")
-                val currIdx = stages.indexOfFirst { it.first == batch.growthStage }.coerceAtLeast(0)
-                val nextStage = nextStageAfter(batch.growthStage)
+                val stages = listOf("sown" to "Sown", "germination" to "Germination", "seedling" to "Seedling", "ready" to "Ready")
+                val currStage = batch.growthStage.trim().lowercase()
+                val currStatus = batch.status.trim().lowercase()
+                val currIdx = stages.indexOfFirst { it.first == currStage }.coerceAtLeast(0)
+                val nextStage = nextStageAfter(currStage)
                 DetailSectionCard("Growth stage") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         stages.forEachIndexed { idx, (_, lbl) ->
@@ -246,12 +268,53 @@ fun BatchDetailScreen(
                                     }
                                 }
                                 Spacer(Modifier.height(4.dp))
-                                Text(lbl, style = MaterialTheme.typography.labelSmall, fontWeight = if (idx == currIdx) FontWeight.Bold else FontWeight.Normal)
+                                Text(
+                                    text = lbl,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (idx == currIdx) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
-                    if (batch.status == "active" && nextStage != null) {
-                        PrimaryButton(text = "Move to ${nextStage.replaceFirstChar(Char::uppercase)}", onClick = { showStageSheet = true })
+                    if (currStatus == "active") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            if (nextStage != null) {
+                                Button(
+                                    onClick = { showStageSheet = true },
+                                    enabled = !busy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                ) {
+                                    if (busy) {
+                                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Updating…", fontWeight = FontWeight.Bold)
+                                    } else {
+                                        Text("Move to ${nextStage.replaceFirstChar(Char::uppercase)}", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { showStageSheet = true },
+                                    enabled = !busy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                ) {
+                                    Text(if (busy) "Updating…" else "Change stage")
+                                }
+                            }
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = onReopenBatch,
+                            enabled = !busy,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        ) {
+                            Text(if (busy) "Reopening…" else "Reopen batch")
+                        }
                     }
                 }
             }
@@ -353,7 +416,7 @@ fun BatchDetailScreen(
                     } else {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column {
-                                Text("Rs ${listing.pricePerPlant}/plant", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                Text("₹${listing.pricePerPlant}/plant", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                                 Text(if (listing.published) "Published on marketplace" else "Hidden draft", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                             }
                             Switch(checked = listing.published, enabled = homeState.isOnline, onCheckedChange = onToggleListing)
@@ -371,7 +434,7 @@ fun BatchDetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("${batchOrders.size} open related order${if (batchOrders.size != 1) "s" else ""}", style = MaterialTheme.typography.bodyMedium)
-                        Text("Open Orders ->", style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                        Text("Open Orders →", style = MaterialTheme.typography.labelLarge, color = colors.primary)
                     }
                 }
             }
@@ -587,6 +650,9 @@ fun BatchEditorScreen(
     sheds: List<NurseryShed>,
     seeds: List<SeedLot>,
     isOnline: Boolean,
+    saving: Boolean = false,
+    serverError: String? = null,
+    onClearServerError: () -> Unit = {},
     hasConflict409: Boolean,
     onReloadLatest: () -> Unit,
     onEstimateGermination: suspend (crop: String, variety: String, seedLotId: String?, seedQty: Int, seasonal: String) -> ApiResult<String>,
@@ -646,19 +712,39 @@ fun BatchEditorScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var showDiscard by remember { mutableStateOf(false) }
 
-    val freeCapacity = selectedShed?.let { (it.capacity - it.occupied + (if (existing?.shedId == it.id && existing.status == "active") existing.plantCount else 0)).coerceAtLeast(0) } ?: Int.MAX_VALUE
-    val dirty = crop != (existing?.crop.orEmpty()) || variety != (existing?.variety.orEmpty()) || plantText != (existing?.plantCount?.toString() ?: "450")
+    val freeCapacity = selectedShed?.let { (it.capacity - it.occupied + (if (existing?.shedId == it.id && existing.status.trim().lowercase() == "active") existing.plantCount else 0)).coerceAtLeast(0) } ?: Int.MAX_VALUE
+    val dirty = crop != (existing?.crop.orEmpty()) ||
+        variety != (existing?.variety.orEmpty()) ||
+        batchName != (existing?.batchName.orEmpty()) ||
+        shedId != (existing?.shedId?.takeIf { it.isNotBlank() } ?: prefillShedId ?: sheds.firstOrNull()?.id.orEmpty()) ||
+        section != (existing?.section?.takeIf { it in (selectedShed?.sections ?: emptyList()) } ?: selectedShed?.sections?.firstOrNull().orEmpty()) ||
+        seedLotId != (existing?.seedLotId.orEmpty()) ||
+        seedQtyText != (existing?.seedQuantity ?: 500).toString() ||
+        germText != (existing?.germinatedCount ?: 450).toString() ||
+        plantText != (existing?.plantCount ?: 450).toString() ||
+        trayCountText != existing?.trayCount?.toString().orEmpty() ||
+        perTrayText != existing?.plantsPerTray?.toString().orEmpty() ||
+        sowingDate != (existing?.sowingDate ?: LocalDate.now().toString()) ||
+        plantingDate != existing?.plantingDate.orEmpty() ||
+        readyDate != existing?.expectedReadyDate.orEmpty() ||
+        seasonal != existing?.seasonalSuitability.orEmpty() ||
+        stage != (existing?.growthStage ?: "sown") ||
+        notes != existing?.notes.orEmpty()
 
     fun tryBack() {
+        if (saving) return
         if (dirty) showDiscard = true else onBack()
     }
 
     Column(modifier = Modifier.fillMaxSize().background(colors.background)) {
         Surface(color = colors.background, shadowElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = ::tryBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                IconButton(onClick = ::tryBack, enabled = !saving) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 Text(if (existing == null) "Create Batch" else "Edit Batch", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
             }
+        }
+        if (saving) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
         Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -667,6 +753,14 @@ fun BatchEditorScreen(
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("This batch was changed on another device. Reload to continue.", style = MaterialTheme.typography.bodySmall, color = colors.onErrorContainer, modifier = Modifier.weight(1f))
                         TextButton(onClick = onReloadLatest) { Text("Reload", fontWeight = FontWeight.Bold, color = colors.error) }
+                    }
+                }
+            }
+            serverError?.let { srvErr ->
+                Surface(color = colors.errorContainer, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(srvErr, style = MaterialTheme.typography.bodySmall, color = colors.onErrorContainer, modifier = Modifier.weight(1f))
+                        TextButton(onClick = onClearServerError) { Text("Dismiss", color = colors.error) }
                     }
                 }
             }
@@ -829,23 +923,43 @@ fun BatchEditorScreen(
                             error = "Plant count cannot exceed total tray capacity (${tc * pt})."
                             return@Button
                         }
-                        val validReady = runCatching {
-                            if (readyDate.isNotBlank() && LocalDate.parse(readyDate).isBefore(LocalDate.parse(sowingDate))) false else true
-                        }.getOrDefault(true)
-                        if (!validReady) {
+                        val parsedSow = runCatching { LocalDate.parse(sowingDate.trim()) }.getOrNull()
+                        if (parsedSow == null) {
+                            error = "Enter sowing date in YYYY-MM-DD format."
+                            return@Button
+                        }
+                        if (plantingDate.isNotBlank() && runCatching { LocalDate.parse(plantingDate.trim()) }.isFailure) {
+                            error = "Enter planting date in YYYY-MM-DD format."
+                            return@Button
+                        }
+                        val parsedReady = if (readyDate.isNotBlank()) {
+                            runCatching { LocalDate.parse(readyDate.trim()) }.getOrNull() ?: run {
+                                error = "Enter ready date in YYYY-MM-DD format."
+                                return@Button
+                            }
+                        } else null
+                        if (parsedReady != null && parsedReady.isBefore(parsedSow)) {
                             error = "Ready date cannot be before sowing date."
                             return@Button
                         }
+                        error = null
                         onSave(
                             batchName, crop, variety, shedId, section, seedLotId.ifBlank { null },
-                            sQty, gQty, pQty, tc, pt, sowingDate,
-                            plantingDate.ifBlank { null }, readyDate.ifBlank { null }, seasonal, stage, notes,
+                            sQty, gQty, pQty, tc, pt, sowingDate.trim(),
+                            plantingDate.trim().ifBlank { null }, readyDate.trim().ifBlank { null }, seasonal, stage, notes,
                         )
                     },
+                    enabled = !saving,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) {
-                    Text(if (isOnline) "Save batch" else "Save offline (queued)", fontWeight = FontWeight.Bold)
+                    if (saving) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Saving…", fontWeight = FontWeight.Bold)
+                    } else {
+                        Text(if (isOnline) "Save batch" else "Save offline (queued)", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }

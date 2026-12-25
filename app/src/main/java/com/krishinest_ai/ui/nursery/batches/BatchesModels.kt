@@ -29,10 +29,10 @@ data class StageStyle(
  * Sown = grey, Germination = amber, Seedling = green, Ready = dark green, Closed = muted.
  */
 fun stageStyleFor(stage: String, status: String = "active"): StageStyle {
-    if (status == "closed") {
+    if (status.trim().lowercase() == "closed") {
         return StageStyle("Closed", Color(0xFF9E9E9E).copy(alpha = 0.22f), Color(0xFF616161))
     }
-    return when (stage.lowercase()) {
+    return when (stage.trim().lowercase()) {
         "sown" -> StageStyle("Sown", Color(0xFF78909C).copy(alpha = 0.20f), Color(0xFF455A64))
         "germination" -> StageStyle("Germination", Sun.copy(alpha = 0.24f), Color(0xFF8C5A00))
         "seedling" -> StageStyle("Seedling", AccentGreen.copy(alpha = 0.22f), Emerald600)
@@ -47,7 +47,7 @@ fun occupancyBarColor(percent: Int): Color = when {
     else -> Color(0xFFD32F2F)
 }
 
-fun nextStageAfter(current: String): String? = when (current.lowercase()) {
+fun nextStageAfter(current: String): String? = when (current.trim().lowercase()) {
     "sown" -> "germination"
     "germination" -> "seedling"
     "seedling" -> "ready"

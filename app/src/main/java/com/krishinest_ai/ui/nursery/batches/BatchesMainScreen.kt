@@ -48,6 +48,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
@@ -102,6 +103,10 @@ private val IndianLocale: Locale = Locale.forLanguageTag("en-IN")
 @Composable
 fun BatchesMainScreen(
     state: NurseryHomeState,
+    updatingBatchId: String? = null,
+    actionError: String? = null,
+    onDismissError: () -> Unit = {},
+    onQuickStageAdvance: (batch: NurseryBatch, nextStage: String) -> Unit = { _, _ -> },
     onRefresh: () -> Unit,
     onOpenAlerts: () -> Unit,
     onOpenSpaceDetail: (NurseryShed) -> Unit,
@@ -147,10 +152,12 @@ fun BatchesMainScreen(
     val filteredBatches = remember(realBatches, searchQuery, selectedStage, filterShedId, filterSection, filterCrop, sortBy) {
         val term = searchQuery.trim().lowercase()
         val list = realBatches.filter { b ->
+            val st = b.status.trim().lowercase()
+            val gr = b.growthStage.trim().lowercase()
             val stageMatch = when (selectedStage) {
-                "all" -> b.status == "active"
-                "closed" -> b.status == "closed"
-                else -> b.status == "active" && b.growthStage == selectedStage
+                "all" -> st == "active"
+                "closed" -> st == "closed"
+                else -> st == "active" && gr == selectedStage
             }
             val shedMatch = filterShedId == "all" || b.shedId == filterShedId
             val secMatch = filterSection == "all" || b.section == filterSection
@@ -166,6 +173,9 @@ fun BatchesMainScreen(
             BatchSort.PLANT_COUNT -> list.sortedByDescending { it.plantCount }
         }
     }
+    val activeBatchesOnly = remember(realBatches) { realBatches.filter { it.status.trim().lowercase() == "active" } }
+    val readyBatchesCount = remember(activeBatchesOnly) { activeBatchesOnly.count { it.growthStage.trim().lowercase() == "ready" } }
+    val activePlantsTotal = remember(activeBatchesOnly) { activeBatchesOnly.sumOf { it.plantCount } }
 
     Box(modifier = Modifier.fillMaxSize().background(colors.background)) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -314,8 +324,23 @@ fun BatchesMainScreen(
                         Tab(
                             selected = segment == 1,
                             onClick = { segment = 1; selectedSpaceIds = emptySet() },
-                            text = { Text("Batches (${realBatches.size})", fontWeight = if (segment == 1) FontWeight.Bold else FontWeight.Medium) },
+                            text = { Text("Batches (${activeBatchesOnly.size})", fontWeight = if (segment == 1) FontWeight.Bold else FontWeight.Medium) },
                         )
+                    }
+                    if (updatingBatchId != null) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    actionError?.let { err ->
+                        Surface(color = colors.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(err, style = MaterialTheme.typography.bodySmall, color = colors.onErrorContainer, modifier = Modifier.weight(1f))
+                                TextButton(onClick = onDismissError) { Text("Dismiss", color = colors.error) }
+                            }
+                        }
                     }
                 }
             }
@@ -414,10 +439,15 @@ fun BatchesMainScreen(
                                 "ready" to "Ready",
                                 "closed" to "Closed",
                             ).forEach { (key, label) ->
+                                val cnt = when (key) {
+                                    "all" -> activeBatchesOnly.size
+                                    "closed" -> realBatches.count { it.status.trim().lowercase() == "closed" }
+                                    else -> activeBatchesOnly.count { it.growthStage.trim().lowercase() == key }
+                                }
                                 FilterChip(
                                     selected = selectedStage == key,
                                     onClick = { selectedStage = key },
-                                    label = { Text(label) },
+                                    label = { Text(if (cnt > 0) "$label ($cnt)" else label) },
                                 )
                             }
                         }
@@ -427,6 +457,22 @@ fun BatchesMainScreen(
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            if (activeBatchesOnly.isNotEmpty()) {
+                                item {
+                                    Surface(
+                                        color = colors.primaryContainer,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = "${activeBatchesOnly.size} active  |  ${nf.format(activePlantsTotal)} plants  |  $readyBatchesCount ready",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = colors.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                        )
+                                    }
+                                }
+                            }
                             if (state.batchesError != null) {
                                 item { ErrorRetryCard(state.batchesError, onRefresh) }
                             }
@@ -458,7 +504,10 @@ fun BatchesMainScreen(
                                     RichBatchCard(
                                         batch = batch,
                                         isListed = batch.id in listedBatchIds,
+                                        updating = updatingBatchId == batch.id,
+                                        isOnline = state.isOnline,
                                         onClick = { onOpenBatchDetail(batch) },
+                                        onQuickAdvanceStage = { nextStage -> onQuickStageAdvance(batch, nextStage) },
                                     )
                                 }
                             }
@@ -747,13 +796,23 @@ private fun SpaceListCard(
 internal fun RichBatchCard(
     batch: NurseryBatch,
     isListed: Boolean,
+    updating: Boolean = false,
+    isOnline: Boolean = true,
     onClick: () -> Unit,
+    onQuickAdvanceStage: ((String) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val nf = NumberFormat.getNumberInstance(IndianLocale)
     val style = stageStyleFor(batch.growthStage, batch.status)
+    val isActive = batch.status.trim().lowercase() == "active"
+    val nextStage = if (isActive) nextStageAfter(batch.growthStage) else null
     val (trays, _) = resolvedTrays(batch)
     val (progress, readyLabel) = batchTimelineProgress(batch.sowingDate, batch.expectedReadyDate)
+    val barColor = when {
+        !isActive -> colors.outline
+        batch.growthStage.trim().lowercase() == "ready" -> colors.primary
+        else -> style.badgeFg
+    }
 
     Card(
         onClick = onClick,
@@ -812,7 +871,7 @@ internal fun RichBatchCard(
                 LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
-                    color = style.badgeFg.takeIf { style.badgeBg != colors.primary } ?: colors.primary,
+                    color = barColor,
                     trackColor = colors.outlineVariant,
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -821,11 +880,49 @@ internal fun RichBatchCard(
                 }
             }
 
-            if (isListed) {
+            if (isListed || (onQuickAdvanceStage != null && nextStage != null)) {
                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.size(8.dp).background(AccentGreen, CircleShape))
-                    Text("Listed on marketplace", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = colors.primary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (isListed) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(Modifier.size(8.dp).background(AccentGreen, CircleShape))
+                            Text("Listed", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = colors.primary)
+                        }
+                    } else {
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    if (onQuickAdvanceStage != null && nextStage != null) {
+                        Surface(
+                            onClick = { if (!updating) onQuickAdvanceStage(nextStage) },
+                            enabled = !updating,
+                            shape = RoundedCornerShape(99.dp),
+                            color = colors.primaryContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                if (updating) {
+                                    CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp, color = colors.primary)
+                                    Text("Updating…", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                                } else {
+                                    val nextLabel = if (isOnline) "Move → ${nextStage.replaceFirstChar(Char::uppercase)}" else "Queue → ${nextStage.replaceFirstChar(Char::uppercase)}"
+                                    Text(
+                                        text = nextLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.primary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

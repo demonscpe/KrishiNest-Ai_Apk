@@ -52,7 +52,11 @@ fun BatchesRouteHost(
     var showCsvImport by rememberSaveable { mutableStateOf(false) }
     var spaceEditorError by remember { mutableStateOf<String?>(null) }
     var spaceDetailError by remember { mutableStateOf<String?>(null) }
+    var batchActionError by remember { mutableStateOf<String?>(null) }
+    var batchEditorError by remember { mutableStateOf<String?>(null) }
     val spaceSaving by vm.spaceSaving.collectAsState()
+    val batchSaving by vm.batchSaving.collectAsState()
+    val updatingBatchId by vm.updatingBatchId.collectAsState()
 
     val realSheds = state.sheds.filter { !it.isSample }
     val realBatches = state.batches.filter { !it.isSample }
@@ -60,9 +64,11 @@ fun BatchesRouteHost(
         state.listings.filter { it.published && it.plantCount > 0 }.map { it.batchId }.toSet()
     }
 
-    BackHandler(enabled = route != BatchesSubRoute.Main && !spaceSaving) {
+    BackHandler(enabled = route != BatchesSubRoute.Main && !spaceSaving && !batchSaving) {
         spaceEditorError = null
         spaceDetailError = null
+        batchActionError = null
+        batchEditorError = null
         conflict409 = false
         route = when (val cur = route) {
             is BatchesSubRoute.Trays -> BatchesSubRoute.BatchDetail(cur.batchId)
@@ -75,6 +81,18 @@ fun BatchesRouteHost(
         is BatchesSubRoute.Main -> {
             BatchesMainScreen(
                 state = state,
+                updatingBatchId = updatingBatchId,
+                actionError = batchActionError,
+                onDismissError = { batchActionError = null },
+                onQuickStageAdvance = { batch, nextStage ->
+                    batchActionError = null
+                    vm.updateBatchStageOrStatus(
+                        batch = batch,
+                        newStage = nextStage,
+                        onError = { batchActionError = it },
+                        onConflict409 = { batchActionError = "Batch changed on another device — refreshed latest state." },
+                    )
+                },
                 onRefresh = { vm.refresh(silent = false) },
                 onOpenAlerts = onOpenAlerts,
                 onOpenSpaceDetail = { shed ->
@@ -85,9 +103,13 @@ fun BatchesRouteHost(
                     spaceEditorError = null
                     route = BatchesSubRoute.SpaceEditor(shed?.id)
                 },
-                onOpenBatchDetail = { batch -> route = BatchesSubRoute.BatchDetail(batch.id) },
+                onOpenBatchDetail = { batch ->
+                    batchActionError = null
+                    route = BatchesSubRoute.BatchDetail(batch.id)
+                },
                 onOpenBatchEditor = { shedId ->
                     conflict409 = false
+                    batchEditorError = null
                     route = BatchesSubRoute.BatchEditor(null, shedId)
                 },
                 onOpenCsvImport = { showCsvImport = true },
@@ -199,9 +221,17 @@ fun BatchesRouteHost(
                     batch = batch,
                     homeState = state,
                     defaultContact = defaultContact,
-                    onBack = { route = BatchesSubRoute.Main },
+                    busy = batchSaving || updatingBatchId == batch.id,
+                    actionError = batchActionError,
+                    onClearError = { batchActionError = null },
+                    onBack = {
+                        batchActionError = null
+                        route = BatchesSubRoute.Main
+                    },
                     onEditBatch = {
                         conflict409 = false
+                        batchEditorError = null
+                        batchActionError = null
                         route = BatchesSubRoute.BatchEditor(batch.id, batch.shedId)
                     },
                     onOpenTrays = { route = BatchesSubRoute.Trays(batch.id) },
@@ -209,13 +239,42 @@ fun BatchesRouteHost(
                     onOpenQualityTool = onOpenQualityTool,
                     onScanTray = { showScanTray = true },
                     onStageChange = { newStage, note ->
-                        vm.updateBatchStageOrStatus(batch, newStage = newStage, noteAppend = note)
+                        batchActionError = null
+                        vm.updateBatchStageOrStatus(
+                            batch = batch,
+                            newStage = newStage,
+                            noteAppend = note,
+                            onError = { batchActionError = it },
+                            onConflict409 = { batchActionError = "This batch was updated on another device. Reloaded latest data." },
+                        )
                     },
                     onCloseBatch = { reason ->
-                        vm.updateBatchStageOrStatus(batch, newStatus = "closed", noteAppend = "Closed: $reason")
+                        batchActionError = null
+                        vm.updateBatchStageOrStatus(
+                            batch = batch,
+                            newStatus = "closed",
+                            noteAppend = "Closed: $reason",
+                            onError = { batchActionError = it },
+                            onConflict409 = { batchActionError = "This batch was updated on another device. Reloaded latest data." },
+                        )
+                    },
+                    onReopenBatch = {
+                        batchActionError = null
+                        vm.updateBatchStageOrStatus(
+                            batch = batch,
+                            newStatus = "active",
+                            noteAppend = "Reopened batch",
+                            onError = { batchActionError = it },
+                            onConflict409 = { batchActionError = "This batch was updated on another device. Reloaded latest data." },
+                        )
                     },
                     onDeleteBatch = {
-                        vm.deleteBatch(batch.id) { route = BatchesSubRoute.Main }
+                        batchActionError = null
+                        vm.deleteBatch(
+                            batchId = batch.id,
+                            onError = { batchActionError = it },
+                            onDone = { route = BatchesSubRoute.Main },
+                        )
                     },
                     onToggleListing = { pub -> vm.toggleListing(batch.id, pub) },
                     onCreateListing = { price, trayPrice, minPlants, contact ->
@@ -238,17 +297,23 @@ fun BatchesRouteHost(
                 sheds = realSheds,
                 seeds = state.seeds,
                 isOnline = state.isOnline,
+                saving = batchSaving,
+                serverError = batchEditorError,
+                onClearServerError = { batchEditorError = null },
                 hasConflict409 = conflict409,
                 onReloadLatest = {
                     conflict409 = false
+                    batchEditorError = null
                     vm.refresh(silent = false)
                 },
                 onEstimateGermination = vm::estimateGermination,
                 onBack = {
                     conflict409 = false
+                    batchEditorError = null
                     route = if (existing != null) BatchesSubRoute.BatchDetail(existing.id) else BatchesSubRoute.Main
                 },
                 onSave = { batchName, crop, variety, shedId, section, seedLotId, seedQty, germ, plants, trays, perTray, sow, plantD, readyD, seasonal, stage, notes ->
+                    batchEditorError = null
                     vm.saveBatchFull(
                         existingId = existing?.id,
                         batchName = batchName,
@@ -271,9 +336,11 @@ fun BatchesRouteHost(
                         photoFileIds = existing?.photoFileIds.orEmpty(),
                         notes = notes,
                         revision = existing?.revision,
+                        onError = { batchEditorError = it },
                         onConflict409 = { conflict409 = true },
                         onDone = {
                             conflict409 = false
+                            batchEditorError = null
                             route = if (existing != null) BatchesSubRoute.BatchDetail(existing.id) else BatchesSubRoute.Main
                         },
                     )
