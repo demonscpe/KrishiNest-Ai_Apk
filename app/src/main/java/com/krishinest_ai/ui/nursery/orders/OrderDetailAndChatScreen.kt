@@ -31,11 +31,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -64,6 +65,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -173,7 +175,7 @@ fun OrderDetailScreen(
                     IconButton(onClick = { handlePdf(isInvoice = false, printDirect = true) }, enabled = !downloadingPdf) {
                         Icon(Icons.Filled.Print, "Print receipt")
                     }
-                    IconButton(onClick = onOpenChat) { Icon(Icons.Filled.Chat, "Open chat") }
+                    IconButton(onClick = onOpenChat) { Icon(Icons.AutoMirrored.Filled.Chat, "Open chat") }
                 }
             }
         }
@@ -272,29 +274,108 @@ fun OrderDetailScreen(
 
             // [3] Farmer Contact
             item {
-                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Farmer", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
-                        Text("${order.farmerName} · ${order.phone}", style = MaterialTheme.typography.bodyMedium)
-                        if (order.address.isNotBlank()) Text("Delivery address: ${order.address}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(
+                val waDigits = order.phone.filter(Char::isDigit).let { d ->
+                    if (d.length == 10) "91$d" else d
+                }
+                val whatsAppTint = Color(0xFF16A34A)
+                val chatTint = Color(0xFF0284C7)
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = colors.surface),
+                    border = BorderStroke(1.dp, colors.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            "Farmer",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = colors.primary,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = colors.primaryContainer,
+                                modifier = Modifier.size(44.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = order.farmerName.trim().firstOrNull()?.uppercase() ?: "F",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.primary,
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = order.farmerName.ifBlank { "Farmer" },
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (order.phone.isNotBlank()) {
+                                    Text(
+                                        text = order.phone,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                        if (order.address.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = colors.surfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = "Delivery address: ${order.address}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            ContactActionTile(
+                                label = "Call",
+                                icon = Icons.Filled.Call,
+                                tint = colors.primary,
+                                enabled = order.phone.isNotBlank(),
+                                badgeCount = 0,
+                                modifier = Modifier.weight(1f),
                                 onClick = {
                                     runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${order.phone}"))) }
                                 },
+                            )
+                            ContactActionTile(
+                                label = "WhatsApp",
+                                icon = Icons.Filled.Forum,
+                                tint = whatsAppTint,
+                                enabled = waDigits.isNotBlank(),
+                                badgeCount = 0,
                                 modifier = Modifier.weight(1f),
-                            ) { Icon(Icons.Filled.Call, null, Modifier.size(16.dp)); Text(" Call") }
-                            OutlinedButton(
                                 onClick = {
-                                    val digits = order.phone.filter(Char::isDigit)
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits"))) }
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$waDigits"))) }
                                 },
+                            )
+                            ContactActionTile(
+                                label = "Chat",
+                                icon = Icons.AutoMirrored.Filled.Chat,
+                                tint = chatTint,
+                                enabled = true,
+                                badgeCount = order.nurseryUnread,
                                 modifier = Modifier.weight(1f),
-                            ) { Text("WhatsApp") }
-                            OutlinedButton(onClick = onOpenChat, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Filled.Chat, null, Modifier.size(16.dp))
-                                Text(if (order.nurseryUnread > 0) " (${order.nurseryUnread})" else " Chat")
-                            }
+                                onClick = onOpenChat,
+                            )
                         }
                     }
                 }
@@ -505,6 +586,71 @@ fun OrderDetailScreen(
                 ) { Text("Deliver order", fontWeight = FontWeight.Bold) }
             },
         )
+    }
+}
+
+@Composable
+private fun ContactActionTile(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    enabled: Boolean,
+    badgeCount: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val effectiveTint = if (enabled) tint else colors.onSurfaceVariant.copy(alpha = 0.4f)
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(14.dp),
+        color = if (enabled) tint.copy(alpha = 0.10f) else colors.surfaceVariant.copy(alpha = 0.4f),
+        border = BorderStroke(1.dp, if (enabled) tint.copy(alpha = 0.30f) else colors.outlineVariant.copy(alpha = 0.5f)),
+        modifier = modifier.heightIn(min = 64.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(contentAlignment = Alignment.TopEnd) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = effectiveTint,
+                    modifier = Modifier.padding(horizontal = 6.dp).size(20.dp),
+                )
+                if (badgeCount > 0) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.error,
+                        modifier = Modifier.size(18.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = if (badgeCount > 9) "9+" else "$badgeCount",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                ),
+                                color = colors.onError,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = effectiveTint,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

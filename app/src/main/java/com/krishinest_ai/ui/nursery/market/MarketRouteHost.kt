@@ -100,6 +100,8 @@ fun MarketRouteHost(
     val colors = MaterialTheme.colorScheme
     val busy by vm.marketBusy.collectAsState()
     var segment by rememberSaveable(initialSegment, navCounter) { mutableIntStateOf(initialSegment.coerceIn(0, 4)) }
+    var activeOrderStatusFilter by rememberSaveable(initialOrderStatus, navCounter) { mutableStateOf(initialOrderStatus) }
+    var ordersNavToken by rememberSaveable { mutableIntStateOf(navCounter) }
     var route by remember { mutableStateOf<MarketSubRoute>(MarketSubRoute.Main) }
     var editorError by remember { mutableStateOf<String?>(null) }
 
@@ -292,15 +294,26 @@ fun MarketRouteHost(
                     when (segment) {
                         0 -> MarketInsightsTab(
                             state = state,
-                            onOpenOrders = { segment = 1 },
+                            onOpenOrders = { filter ->
+                                if (!filter.isNullOrBlank()) {
+                                    activeOrderStatusFilter = filter
+                                    ordersNavToken++
+                                }
+                                segment = 1
+                            },
+                            onOpenRequests = { segment = 2 },
                             onOpenListings = { segment = 3 },
+                            onOpenListingEditor = {
+                                editorError = null
+                                route = MarketSubRoute.ListingEditor(null)
+                            },
                             onOpenReviews = { segment = 4 },
                             onOpenListingDetail = { l -> route = MarketSubRoute.ListingDetail(l.id) },
                         )
                         1 -> OrdersSegmentBody(
                             state = state,
-                            initialStatusFilter = initialOrderStatus,
-                            navCounter = navCounter,
+                            initialStatusFilter = activeOrderStatusFilter,
+                            navCounter = ordersNavToken,
                             showInlineSearchAndExport = true,
                             onOpenOrderDetail = { o -> route = MarketSubRoute.OrderDetail(o.id) },
                             onAcceptOrder = vm::acceptOrder,

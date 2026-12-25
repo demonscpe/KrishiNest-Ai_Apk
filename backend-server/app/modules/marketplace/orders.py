@@ -10,6 +10,7 @@ from google.api_core.exceptions import GoogleAPICallError
 from google.cloud import firestore
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.cache import invalidate_marketplace_listing_caches
 from app.core.errors import AppError
 from app.core.firebase import ensure_database_writes_enabled, get_firestore_client
 from app.core.pagination import MAX_PAGE_LIMIT, paginate_records
@@ -351,6 +352,8 @@ def update_order(request: Request, order_id: str, payload: StatusChange, princip
     try:
         updated, changed = change(db.transaction())
         if changed:
+            if updated.get("status") == "delivered":
+                invalidate_marketplace_listing_caches(updated.get("owner_uid"))
             req_label = updated.get("req_id") or order_id[:8]
             recipient = updated["owner_uid"] if principal.role == "farmer" else updated["farmer_uid"]
             status_title = f"Request {updated['status']} ({req_label}): {updated.get('crop', 'Seedlings')}"

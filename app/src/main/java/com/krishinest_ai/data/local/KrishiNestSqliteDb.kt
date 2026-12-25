@@ -326,7 +326,22 @@ class KrishiNestSqliteDb private constructor(context: Context) :
                         .put("pricePerPlant", l.pricePerPlant)
                         .put("plantCount", l.plantCount)
                         .put("published", l.published)
-                        .put("computedStatus", l.computedStatus),
+                        .put("computedStatus", l.computedStatus)
+                        .put("section", l.section)
+                        .put("space", l.space)
+                        .put("plantsPerTray", l.plantsPerTray ?: -1)
+                        .put("growthStage", l.growthStage)
+                        .put("expectedReadyDate", l.expectedReadyDate ?: "")
+                        .put("batchStatus", l.batchStatus)
+                        .put("pricePerTray", l.pricePerTray ?: -1.0)
+                        .put("minimumPlants", l.minimumPlants)
+                        .put("contact", l.contact)
+                        .put("openOrders", l.openOrders)
+                        .put("deliveredOrders", l.deliveredOrders)
+                        .put("averageRating", l.averageRating ?: -1.0)
+                        .put("reviewCount", l.reviewCount)
+                        .put("createdAt", l.createdAt)
+                        .put("updatedAt", l.updatedAt),
                 )
             },
         )
@@ -536,6 +551,9 @@ class KrishiNestSqliteDb private constructor(context: Context) :
     }
 
     fun loadListings(): List<MyListing> = queryEntityTable("listings").map { l ->
+        val ppt = l.optInt("plantsPerTray", -1)
+        val ptray = l.optDouble("pricePerTray", -1.0)
+        val avgR = l.optDouble("averageRating", -1.0)
         MyListing(
             id = l.optString("id"),
             batchId = l.optString("batchId"),
@@ -545,6 +563,21 @@ class KrishiNestSqliteDb private constructor(context: Context) :
             plantCount = l.optInt("plantCount"),
             published = l.optBoolean("published"),
             computedStatus = l.optString("computedStatus"),
+            section = l.optString("section"),
+            space = l.optString("space"),
+            plantsPerTray = if (ppt > 0) ppt else null,
+            growthStage = l.optString("growthStage"),
+            expectedReadyDate = l.optString("expectedReadyDate").ifBlank { null },
+            batchStatus = l.optString("batchStatus").ifBlank { "active" },
+            pricePerTray = if (ptray >= 0.0) ptray else null,
+            minimumPlants = l.optInt("minimumPlants", 1).coerceAtLeast(1),
+            contact = l.optString("contact"),
+            openOrders = l.optInt("openOrders", 0),
+            deliveredOrders = l.optInt("deliveredOrders", 0),
+            averageRating = if (avgR >= 0.0) avgR else null,
+            reviewCount = l.optInt("reviewCount", 0),
+            createdAt = l.optString("createdAt"),
+            updatedAt = l.optString("updatedAt"),
         )
     }
 

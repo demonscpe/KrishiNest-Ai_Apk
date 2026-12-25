@@ -7,6 +7,12 @@ from google.api_core.exceptions import GoogleAPICallError
 from google.cloud import firestore
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.cache import (
+    PREFIX_REVIEWS,
+    cache_get_json,
+    cache_set_json,
+    invalidate_marketplace_review_caches,
+)
 from app.core.errors import AppError
 from app.core.firebase import ensure_database_writes_enabled, get_firestore_client
 from app.core.rate_limit import api_rate_limit, limiter
@@ -106,7 +112,10 @@ def create_order_review(
         return _public_review(record, order_id)
 
     try:
-        return write_review(db.transaction())
+        saved = write_review(db.transaction())
+        if saved.get("nursery_public_id"):
+            invalidate_marketplace_review_caches(saved["nursery_public_id"], include_listings=True)
+        return saved
     except GoogleAPICallError as exc:
         raise AppError(503, "database_unavailable", "The review could not be saved.") from exc
 
@@ -140,7 +149,10 @@ def reply_to_review(
         return _public_review({**data, "reply": payload.reply, "replied_at": timestamp}, review_id)
 
     try:
-        return write_reply(db.transaction())
+        saved = write_reply(db.transaction())
+        if saved.get("nursery_public_id"):
+            invalidate_marketplace_review_caches(saved["nursery_public_id"], include_listings=False)
+        return saved
     except GoogleAPICallError as exc:
         raise AppError(503, "database_unavailable", "The reply could not be saved.") from exc
 
@@ -150,6 +162,10 @@ def reply_to_review(
 def list_nursery_reviews(request: Request, public_id: str):
     if len(public_id) != 64 or any(c not in "0123456789abcdef" for c in public_id):
         raise AppError(404, "nursery_not_found", "Nursery not found.")
+    cache_key = f"{PREFIX_REVIEWS}{public_id}"
+    cached = cache_get_json(cache_key)
+    if isinstance(cached, dict):
+        return cached
     try:
         db = get_firestore_client()
         items = [
@@ -160,6 +176,8 @@ def list_nursery_reviews(request: Request, public_id: str):
         items.sort(key=lambda r: r.get("created_at", ""), reverse=True)
         count = len(items)
         avg = round(sum(item["rating"] for item in items) / count, 2) if count else None
-        return {"nursery_public_id": public_id, "average_rating": avg, "review_count": count, "reviews": items}
+        payload = {"nursery_public_id": public_id, "average_rating": avg, "review_count": count, "reviews": items}
+        cache_set_json(cache_key, payload, ttl_seconds=60)
+        return payload
     except GoogleAPICallError as exc:
         raise AppError(503, "database_unavailable", "Reviews could not be loaded.") from exc

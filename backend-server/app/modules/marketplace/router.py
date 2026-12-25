@@ -7,6 +7,15 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from google.api_core.exceptions import GoogleAPICallError
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.cache import (
+    KEY_NURSERIES,
+    PREFIX_LISTINGS,
+    PREFIX_NURSERY,
+    cache_get_json,
+    cache_set_json,
+    invalidate_marketplace_listing_caches,
+    make_query_cache_key,
+)
 from app.core.errors import AppError
 from app.core.firebase import ensure_database_writes_enabled, get_firestore_client
 from app.core.pagination import MAX_PAGE_LIMIT, paginate_records
@@ -148,6 +157,33 @@ def catalog(
     lat: float | None = Query(default=None, ge=-90, le=90),
     lng: float | None = Query(default=None, ge=-180, le=180),
 ):
+    cache_key = make_query_cache_key(
+        PREFIX_LISTINGS,
+        {
+            "limit": limit,
+            "cursor": cursor,
+            "search": (search or "").strip().casefold(),
+            "category": (category or "").strip().casefold(),
+            "district": (district or "").strip().casefold(),
+            "state": (state or "").strip().casefold(),
+            "min_price": min_price,
+            "max_price": max_price,
+            "in_stock": in_stock,
+            "verified_only": verified_only,
+            "delivery_available": delivery_available,
+            "stage": (stage or "").strip().casefold(),
+            "sort": sort,
+            "lat": round(lat, 3) if lat is not None else None,
+            "lng": round(lng, 3) if lng is not None else None,
+        },
+    )
+    cached = cache_get_json(cache_key)
+    if isinstance(cached, dict) and "items" in cached:
+        for hdr_name, hdr_val in (cached.get("headers") or {}).items():
+            if hdr_val is not None:
+                response.headers[hdr_name] = str(hdr_val)
+        return cached["items"]
+
     try:
         db = get_firestore_client()
         owner_cache, review_cache, shed_cache = {}, {}, {}
@@ -218,7 +254,7 @@ def catalog(
             sort_key = lambda entry: str(entry.get("created_at") or "")
             result.sort(key=lambda entry: (sort_key(entry), str(entry.get("id") or "")), reverse=True)
 
-        return paginate_records(
+        items = paginate_records(
             result,
             limit=limit,
             cursor=cursor,
@@ -227,6 +263,12 @@ def catalog(
             response=response,
             sort_key=sort_key,
         )
+        headers = {}
+        for hdr_name in ("X-Next-Cursor", "X-Has-More"):
+            if hdr_name in response.headers:
+                headers[hdr_name] = response.headers[hdr_name]
+        cache_set_json(cache_key, {"items": items, "headers": headers}, ttl_seconds=45)
+        return items
     except GoogleAPICallError as exc:
         raise AppError(503, "database_unavailable", "Marketplace listings are unavailable.") from exc
 
@@ -234,6 +276,9 @@ def catalog(
 @router.get("/nurseries")
 @limiter.limit(api_rate_limit())
 def nursery_directory(request: Request):
+    cached = cache_get_json(KEY_NURSERIES)
+    if isinstance(cached, list):
+        return cached
     try:
         db = get_firestore_client()
         nurseries = {}
@@ -289,10 +334,12 @@ def nursery_directory(request: Request):
             nursery["listed_plant_count"] += item.get("plant_count", 0)
             if item.get("crop"):
                 nursery["listed_crops"].add(item["crop"])
-        return [
+        payload = [
             {**nursery, "listed_crops": sorted(nursery["listed_crops"])}
             for nursery in sorted(nurseries.values(), key=lambda entry: entry["name"].casefold())
         ]
+        cache_set_json(KEY_NURSERIES, payload, ttl_seconds=60)
+        return payload
     except GoogleAPICallError as exc:
         raise AppError(503, "database_unavailable", "The nursery directory is unavailable.") from exc
 
@@ -302,6 +349,10 @@ def nursery_directory(request: Request):
 def public_nursery_profile(request: Request, public_id: str):
     if len(public_id) != 64 or any(c not in "0123456789abcdef" for c in public_id):
         raise AppError(404, "nursery_not_found", "Nursery profile not found.")
+    cache_key = f"{PREFIX_NURSERY}{public_id}"
+    cached = cache_get_json(cache_key)
+    if isinstance(cached, dict):
+        return cached
     try:
         db = get_firestore_client()
         owner_uid = None
@@ -328,7 +379,7 @@ def public_nursery_profile(request: Request, public_id: str):
                 listings.append(item)
         listings.sort(key=lambda entry: (entry.get("crop") or "").casefold())
         reviews = review_summary_for_owner(db, owner_uid)
-        return {
+        payload = {
             "id": public_id,
             "name": details["nursery_name"],
             "location": ", ".join(location),
@@ -351,6 +402,8 @@ def public_nursery_profile(request: Request, public_id: str):
             "listed_crops": sorted({item["crop"] for item in listings if item.get("crop")}),
             "listings": listings,
         }
+        cache_set_json(cache_key, payload, ttl_seconds=60)
+        return payload
     except GoogleAPICallError as exc:
         raise AppError(503, "database_unavailable", "The nursery profile is unavailable.") from exc
 
@@ -495,6 +548,7 @@ def save_listing(request: Request, payload: ListingInput, principal: Annotated[P
         data["created_at"] = prev_data.get("created_at") or timestamp or now_iso
         data["updated_at"] = now_iso
         ref.set(data)
+        invalidate_marketplace_listing_caches(principal.uid)
         if payload.published and plant_count > 0:
             notify_matching_wishlists(
                 db,
@@ -535,6 +589,7 @@ def update_visibility(request: Request, batch_id: str, payload: ListingVisibilit
             if int(batch_data.get("plant_count") or 0) <= 0:
                 raise AppError(422, "out_of_stock", "Cannot publish a listing while the batch has 0 plants.")
         ref.update({"published": payload.published})
+        invalidate_marketplace_listing_caches(principal.uid)
         if payload.published and batch_data and batch_data.get("plant_count", 0) > 0:
             notify_matching_wishlists(
                 db,
@@ -562,5 +617,6 @@ def delete_listing(request: Request, batch_id: str, principal: Annotated[Princip
         if not snapshot.exists or snapshot.to_dict().get("owner_uid") != principal.uid:
             raise AppError(404, "listing_not_found", "The listing was not found.")
         ref.delete()
+        invalidate_marketplace_listing_caches(principal.uid)
     except GoogleAPICallError as exc:
         raise AppError(503, "database_unavailable", "The listing could not be removed.") from exc
