@@ -71,10 +71,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.krishinest_ai.R
 import com.krishinest_ai.backend.FarmerBackendService.DemoPaymentAttempt
 import com.krishinest_ai.backend.FarmerBackendService.DemoPaymentAuthResult
 import com.krishinest_ai.data.ApiResult
@@ -295,7 +297,7 @@ fun FarmerRequestsTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "My Orders & Requests",
+                        text = stringResource(R.string.fo_title),
                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                     )
                     IconButton(onClick = onRefresh) {
@@ -307,8 +309,9 @@ fun FarmerRequestsTab(
                         selected = segment == 0,
                         onClick = { segment = 0 },
                         text = {
+                            val base = stringResource(R.string.fo_tab_orders, state.orders.size)
                             Text(
-                                if (ordersUnread > 0) "Orders (${state.orders.size}) · $ordersUnread" else "Orders (${state.orders.size})",
+                                if (ordersUnread > 0) "$base · $ordersUnread" else base,
                                 maxLines = 1,
                             )
                         },
@@ -317,8 +320,9 @@ fun FarmerRequestsTab(
                         selected = segment == 1,
                         onClick = { segment = 1 },
                         text = {
+                            val base = stringResource(R.string.fo_tab_requests, state.plantRequests.size)
                             Text(
-                                if (requestsUnread > 0) "Requests (${state.plantRequests.size}) · $requestsUnread" else "Requests (${state.plantRequests.size})",
+                                if (requestsUnread > 0) "$base · $requestsUnread" else base,
                                 maxLines = 1,
                             )
                         },
@@ -335,7 +339,7 @@ fun FarmerRequestsTab(
             AppTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                label = if (segment == 0) "Search ReqId, crop, or nursery…" else "Search crop or nursery…",
+                label = if (segment == 0) stringResource(R.string.fo_search_orders) else stringResource(R.string.fo_search_requests),
                 leadingIcon = Icons.Filled.Search,
             )
             val filterOptions = if (segment == 0) {
@@ -346,10 +350,19 @@ fun FarmerRequestsTab(
             val currentFilter = if (segment == 0) orderFilter else requestFilter
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 filterOptions.forEach { f ->
+                    val fLabel = when (f) {
+                        "All" -> stringResource(R.string.fm_filter_all)
+                        "Open" -> stringResource(R.string.fo_filter_open)
+                        "Growing" -> stringResource(R.string.fo_filter_growing)
+                        "Ready" -> stringResource(R.string.fo_filter_ready)
+                        "Delivered" -> stringResource(R.string.fo_filter_delivered)
+                        "Closed" -> stringResource(R.string.fo_filter_closed)
+                        else -> f
+                    }
                     FilterChip(
                         selected = currentFilter == f,
                         onClick = { if (segment == 0) orderFilter = f else requestFilter = f },
-                        label = { Text(f, maxLines = 1) },
+                        label = { Text(fLabel, maxLines = 1) },
                     )
                 }
             }
@@ -386,8 +399,8 @@ fun FarmerRequestsTab(
                         item {
                             Surface(color = colors.surfaceVariant.copy(alpha = 0.5f), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                                 Text(
-                                    text = if (state.orders.isEmpty()) "No orders placed yet. Explore seedlings in Market!"
-                                    else "No orders match your filter.",
+                                    text = if (state.orders.isEmpty()) stringResource(R.string.fo_empty_orders)
+                                    else stringResource(R.string.fo_empty_orders_filter),
                                     color = colors.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.padding(16.dp),
@@ -439,8 +452,8 @@ fun FarmerRequestsTab(
                         item {
                             Surface(color = colors.surfaceVariant.copy(alpha = 0.5f), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                                 Text(
-                                    text = if (state.plantRequests.isEmpty()) "No custom plant requests yet. Pick a nursery in Market to request one."
-                                    else "No requests match your filter.",
+                                    text = if (state.plantRequests.isEmpty()) stringResource(R.string.fo_empty_requests)
+                                    else stringResource(R.string.fo_empty_requests_filter),
                                     color = colors.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.padding(16.dp),
@@ -493,7 +506,7 @@ fun FarmerRequestsTab(
                     AppTextField(value = reason, onValueChange = { reason = it }, label = "Reason (optional)")
                 }
             },
-            dismissButton = { TextButton(onClick = { activeOrderForCancel = null }) { Text("Keep Order") } },
+            dismissButton = { TextButton(onClick = { activeOrderForCancel = null }) { Text(stringResource(R.string.fo_keep_order_btn)) } },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -501,7 +514,7 @@ fun FarmerRequestsTab(
                         activeOrderForCancel = null
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = ErrorLight),
-                ) { Text("Cancel Order", fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.fo_cancel_order_btn), fontWeight = FontWeight.Bold) }
             },
         )
     }
@@ -526,7 +539,7 @@ fun FarmerRequestsTab(
                     err?.let { Text(it, color = colors.error, style = MaterialTheme.typography.bodySmall) }
                 }
             },
-            dismissButton = { TextButton(enabled = !busy, onClick = { activeOrderForReview = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { activeOrderForReview = null }) { Text(stringResource(R.string.cancel)) } },
             confirmButton = {
                 TextButton(
                     enabled = !busy,
@@ -541,7 +554,7 @@ fun FarmerRequestsTab(
                             { busy = false; activeOrderForReview = null },
                         )
                     },
-                ) { Text(if (busy) "Submitting…" else "Submit", fontWeight = FontWeight.Bold) }
+                ) { Text(if (busy) stringResource(R.string.processing_label) else stringResource(R.string.dp_submit), fontWeight = FontWeight.Bold) }
             },
         )
     }
@@ -624,7 +637,15 @@ private fun FarmerOrderCard(
     val steps = listOf("requested", "confirmed", "packed", "dispatched", "ready", "delivered")
     val currentStage = order.fulfilmentStage.ifBlank { order.status }
     val stepIdx = steps.indexOf(currentStage)
-    val (payColor, payLabel) = paymentChipColors(order.paymentStatus)
+    val (payColor, _) = paymentChipColors(order.paymentStatus)
+    val payLabel = when (order.paymentStatus.lowercase()) {
+        "paid" -> stringResource(R.string.fo_pay_paid)
+        "pay_at_nursery", "pending_cod" -> stringResource(R.string.fo_btn_pay_at_nursery)
+        "processing" -> stringResource(R.string.fo_pay_processing)
+        "refunded" -> stringResource(R.string.fo_pay_refunded)
+        "failed" -> stringResource(R.string.fo_pay_failed)
+        else -> stringResource(R.string.fo_pay_unpaid)
+    }
     val stColor = statusChipColor(currentStage)
     val isDelivered = order.status.equals("delivered", ignoreCase = true)
 
@@ -713,18 +734,18 @@ private fun FarmerOrderCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(enabled = isOnline, onClick = onPayOnline, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
                         Icon(Icons.Filled.Payments, null, modifier = Modifier.size(16.dp))
-                        Text(" Pay Now")
+                        Text(" " + stringResource(R.string.fo_btn_pay_now))
                     }
                     if (order.paymentOption == "online" && order.paymentStatus != "pay_at_nursery" && order.status == "confirmed") {
                         OutlinedButton(enabled = isOnline, onClick = onSwitchCod, shape = RoundedCornerShape(10.dp)) {
-                            Text("Pay at Nursery")
+                            Text(stringResource(R.string.fo_btn_pay_at_nursery))
                         }
                     }
                 }
             } else if (order.status == "requested" && isUnpaidOpen) {
                 Surface(color = Sun.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        "Payment unlocks once the nursery confirms this order.",
+                        stringResource(R.string.fo_payment_locked_order),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFF8C5A00),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -733,29 +754,30 @@ private fun FarmerOrderCard(
             }
 
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val chatLbl = stringResource(R.string.fo_btn_chat)
                 OutlinedButton(onClick = onChat, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
                     Icon(Icons.AutoMirrored.Filled.Chat, null, modifier = Modifier.size(15.dp))
-                    Text(if (order.farmerUnread > 0) " Chat (${order.farmerUnread})" else " Chat", style = MaterialTheme.typography.labelSmall)
+                    Text(if (order.farmerUnread > 0) " $chatLbl (${order.farmerUnread})" else " $chatLbl", style = MaterialTheme.typography.labelSmall)
                 }
                 if (order.nurseryContact.isNotBlank()) {
                     OutlinedButton(onClick = onCallNursery, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
                         Icon(Icons.Filled.Call, null, modifier = Modifier.size(15.dp))
-                        Text(" Call", style = MaterialTheme.typography.labelSmall)
+                        Text(" " + stringResource(R.string.fo_btn_call), style = MaterialTheme.typography.labelSmall)
                     }
                     OutlinedButton(onClick = onWhatsAppNursery, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
-                        Text("WhatsApp", color = Color(0xFF15803D), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                        Text(stringResource(R.string.btn_whatsapp), color = Color(0xFF15803D), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
                     }
                 }
                 if (order.status == "delivered") {
                     OutlinedButton(enabled = isOnline, onClick = onReview, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
                         Icon(Icons.Filled.Star, null, tint = Color(0xFFB45309), modifier = Modifier.size(15.dp))
-                        Text(" Review", style = MaterialTheme.typography.labelSmall)
+                        Text(" " + stringResource(R.string.fo_btn_review), style = MaterialTheme.typography.labelSmall)
                     }
                 }
                 if (order.status == "requested") {
                     OutlinedButton(enabled = isOnline, onClick = onCancel, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
                         Icon(Icons.Filled.Cancel, null, tint = ErrorLight, modifier = Modifier.size(15.dp))
-                        Text(" Cancel", color = ErrorLight, style = MaterialTheme.typography.labelSmall)
+                        Text(" " + stringResource(R.string.cancel), color = ErrorLight, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -767,22 +789,22 @@ private fun FarmerOrderCard(
                     OutlinedButton(enabled = isOnline && busyPdfKey == null, onClick = onShareReceipt, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                         if (busyPdfKey == recShareKey) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                         else Icon(Icons.Filled.PictureAsPdf, null, modifier = Modifier.size(14.dp))
-                        Text(" Receipt", style = MaterialTheme.typography.labelSmall)
+                        Text(" " + stringResource(R.string.fo_btn_receipt), style = MaterialTheme.typography.labelSmall)
                     }
                     OutlinedButton(enabled = isOnline && busyPdfKey == null, onClick = onPrintReceipt, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                         if (busyPdfKey == recPrintKey) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                         else Icon(Icons.Filled.Print, null, modifier = Modifier.size(14.dp))
-                        Text(" Print", style = MaterialTheme.typography.labelSmall)
+                        Text(" " + stringResource(R.string.fo_btn_print), style = MaterialTheme.typography.labelSmall)
                     }
                     OutlinedButton(enabled = isOnline && busyPdfKey == null, onClick = onShareInvoice, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                         if (busyPdfKey == invShareKey) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                         else Icon(Icons.Filled.Download, null, modifier = Modifier.size(14.dp))
-                        Text(" Invoice", style = MaterialTheme.typography.labelSmall)
+                        Text(" " + stringResource(R.string.fo_btn_invoice), style = MaterialTheme.typography.labelSmall)
                     }
                     OutlinedButton(enabled = isOnline && busyPdfKey == null, onClick = onPrintInvoice, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                         if (busyPdfKey == invPrintKey) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                         else Icon(Icons.Filled.Print, null, modifier = Modifier.size(14.dp))
-                        Text(" Print", style = MaterialTheme.typography.labelSmall)
+                        Text(" " + stringResource(R.string.fo_btn_print), style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -852,7 +874,7 @@ private fun FarmerPlantRequestCard(
             when (req.status.lowercase()) {
                 "requested" -> Surface(color = Sun.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        "Payment opens after the nursery confirms availability & price.",
+                        stringResource(R.string.fo_payment_locked_req),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFF8C5A00),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -860,7 +882,7 @@ private fun FarmerPlantRequestCard(
                 }
                 "confirmed", "growing", "ready" -> Surface(color = colors.primaryContainer.copy(alpha = 0.65f), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        "Confirmed by nursery — coordinate price & payment in Chat or pay at pickup/delivery.",
+                        stringResource(R.string.fo_payment_ready_req),
                         style = MaterialTheme.typography.labelSmall,
                         color = EmeraldPrimary,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -871,11 +893,12 @@ private fun FarmerPlantRequestCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onOpenTimeline, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Icon(Icons.Filled.Timeline, null, modifier = Modifier.size(15.dp))
-                    Text(" Updates (${req.updates.size})", style = MaterialTheme.typography.labelSmall)
+                    Text(" " + stringResource(R.string.fo_btn_updates, req.updates.size), style = MaterialTheme.typography.labelSmall)
                 }
+                val chatLbl = stringResource(R.string.fo_btn_chat)
                 OutlinedButton(onClick = onOpenChat, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Icon(Icons.AutoMirrored.Filled.Chat, null, modifier = Modifier.size(15.dp))
-                    Text(if (req.farmerUnread > 0) " Chat (${req.farmerUnread})" else " Open Chat", style = MaterialTheme.typography.labelSmall)
+                    Text(if (req.farmerUnread > 0) " $chatLbl (${req.farmerUnread})" else " $chatLbl", style = MaterialTheme.typography.labelSmall)
                 }
             }
         }

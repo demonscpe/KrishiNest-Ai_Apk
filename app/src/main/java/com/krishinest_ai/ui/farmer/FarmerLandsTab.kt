@@ -102,10 +102,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.krishinest_ai.R
 import androidx.core.content.ContextCompat
 import com.krishinest_ai.backend.FarmerBackendService.CropHistoryItem
 import com.krishinest_ai.backend.FarmerBackendService.CropTimelineItem
@@ -610,11 +612,11 @@ fun FarmerLandsTab(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = "My Lands & Crops",
+                            text = stringResource(R.string.fl_title),
                             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                         )
                         Text(
-                            text = "GPS marking · borewell & ISRO · crop planning",
+                            text = stringResource(R.string.fl_subtitle),
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -639,9 +641,9 @@ fun FarmerLandsTab(
                 }
 
                 PrimaryTabRow(selectedTabIndex = segment) {
-                    Tab(selected = segment == 0, onClick = { segment = 0 }, text = { Text("Fields & Map", maxLines = 1) })
-                    Tab(selected = segment == 1, onClick = { segment = 1 }, text = { Text("Crops (${state.crops.size})", maxLines = 1) })
-                    Tab(selected = segment == 2, onClick = { segment = 2 }, text = { Text("Water & ISRO", maxLines = 1) })
+                    Tab(selected = segment == 0, onClick = { segment = 0 }, text = { Text(stringResource(R.string.fl_tab_fields), maxLines = 1) })
+                    Tab(selected = segment == 1, onClick = { segment = 1 }, text = { Text(stringResource(R.string.fl_tab_crops, state.crops.size), maxLines = 1) })
+                    Tab(selected = segment == 2, onClick = { segment = 2 }, text = { Text(stringResource(R.string.fl_tab_isro), maxLines = 1) })
                 }
             }
         }
@@ -709,13 +711,13 @@ fun FarmerLandsTab(
                                 selected = markMode,
                                 onClick = { markMode = true },
                                 leadingIcon = { Icon(Icons.Filled.EditLocationAlt, null, Modifier.size(16.dp)) },
-                                label = { Text("Mark Corners") },
+                                label = { Text(stringResource(R.string.fl_mode_mark)) },
                             )
                             FilterChip(
                                 selected = !markMode,
                                 onClick = { markMode = false },
                                 leadingIcon = { Icon(Icons.Filled.PanTool, null, Modifier.size(16.dp)) },
-                                label = { Text("Pan & Select") },
+                                label = { Text(stringResource(R.string.fl_mode_pan)) },
                             )
                             FilterChip(
                                 selected = mapLayer == MapBaseLayer.SATELLITE,
@@ -807,7 +809,7 @@ fun FarmerLandsTab(
                                 ) {
                                     Icon(Icons.Filled.MyLocation, null, Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Walk GPS Boundary (+ Mark Corner)")
+                                    Text(stringResource(R.string.fl_walk_gps))
                                 }
 
                                 gpsStatus?.let {
@@ -906,8 +908,8 @@ fun FarmerLandsTab(
                                         text = when {
                                             savingField -> "Saving field…"
                                             !state.isOnline -> "Offline — Connect to save"
-                                            isEditing -> "Update Farm Field"
-                                            else -> "Save Farm Field"
+                                            isEditing -> stringResource(R.string.fl_update_field)
+                                            else -> stringResource(R.string.fl_save_field)
                                         },
                                         fontWeight = FontWeight.Bold,
                                     )
@@ -919,7 +921,7 @@ fun FarmerLandsTab(
                     // Saved Fields Directory
                     item {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Saved Fields (${state.fields.size})", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                            Text(stringResource(R.string.fl_saved_fields, state.fields.size), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                             if (state.fields.isNotEmpty()) {
                                 TextButton(onClick = {
                                     val geo = buildFieldsGeoJson(state.fields)
@@ -1037,7 +1039,7 @@ fun FarmerLandsTab(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f),
                                     ) {
-                                        Icon(Icons.Filled.Add, null, Modifier.size(16.dp)); Text(" Add Plot")
+                                        Icon(Icons.Filled.Add, null, Modifier.size(16.dp)); Text(" " + stringResource(R.string.fl_add_plot))
                                     }
                                     Button(
                                         enabled = state.fields.isNotEmpty() && state.plots.isNotEmpty() && state.isOnline,
@@ -1050,7 +1052,7 @@ fun FarmerLandsTab(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f),
                                     ) {
-                                        Icon(Icons.Filled.Eco, null, Modifier.size(16.dp)); Text(" Add Crop")
+                                        Icon(Icons.Filled.Eco, null, Modifier.size(16.dp)); Text(" " + stringResource(R.string.fl_add_crop))
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
@@ -1335,7 +1337,7 @@ fun FarmerLandsTab(
                     // ISRO Satellite & Groundwater Services
                     item {
                         Spacer(Modifier.height(2.dp))
-                        Text("ISRO Borewell, Satellite & Water Services", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                        Text(stringResource(R.string.fl_sec_isro_services), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                     }
                     items(ISRO_GROUNDWATER_AND_SAT_LINKS, key = { it.badge }) { item ->
                         IsroReferenceLinkCard(item = item, onOpen = { openExternalUrl(context, item.url) { linkNotice = it } })
@@ -1344,7 +1346,7 @@ fun FarmerLandsTab(
                     // Official India Water, Weather & Land Portals
                     item {
                         Spacer(Modifier.height(2.dp))
-                        Text("CGWB, IMD, Water & Land Portals", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                        Text(stringResource(R.string.fl_sec_portals), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                     }
                     items(AGRO_WATER_PORTAL_LINKS, key = { it.badge }) { item ->
                         IsroReferenceLinkCard(item = item, onOpen = { openExternalUrl(context, item.url) { linkNotice = it } })
@@ -1389,7 +1391,7 @@ fun FarmerLandsTab(
                     // ISO Standards Reference Section
                     item {
                         Spacer(Modifier.height(2.dp))
-                        Text("ISO Land, Water & Traceability Standards", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                        Text(stringResource(R.string.fl_sec_iso_standards), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                     }
                     items(ISO_STANDARD_LINKS, key = { it.badge }) { item ->
                         ReferenceLinkCard(item = item, onOpen = { openExternalUrl(context, item.url) { linkNotice = it } })

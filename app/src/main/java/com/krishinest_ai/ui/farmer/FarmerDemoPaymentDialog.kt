@@ -56,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.krishinest_ai.R
 import com.krishinest_ai.backend.FarmerBackendService.DemoPaymentAttempt
 import com.krishinest_ai.backend.FarmerBackendService.DemoPaymentAuthResult
 import com.krishinest_ai.data.ApiResult
@@ -378,7 +380,7 @@ fun FarmerDemoPaymentDialog(
                     ) {
                         Icon(Icons.Filled.WarningAmber, null, tint = Color(0xFF92400E), modifier = Modifier.size(16.dp))
                         Text(
-                            "DEMO PAYMENT — no real money will be charged. Use demo credentials to complete.",
+                            stringResource(R.string.dp_banner),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = Color(0xFF78350F),
                         )
@@ -397,7 +399,7 @@ fun FarmerDemoPaymentDialog(
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = EmeraldPrimary,
                         )
-                        Text("Pay $amountText", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold))
+                        Text(stringResource(R.string.dp_pay_title, amountText), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold))
                         Text(
                             "${order.crop} (${order.quantity} ${order.unit} · ${order.plants} plants)",
                             style = MaterialTheme.typography.bodySmall,
@@ -424,10 +426,10 @@ fun FarmerDemoPaymentDialog(
                         // ── PHASE 1: PAYMENT INSTRUMENT SELECTION ──
                         "instrument" -> {
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(selected = tab == "upi_qr", onClick = { tab = "upi_qr"; error = null }, leadingIcon = { Icon(Icons.Filled.QrCode2, null, Modifier.size(15.dp)) }, label = { Text("UPI QR") })
-                                FilterChip(selected = tab == "upi_id", onClick = { tab = "upi_id"; error = null }, leadingIcon = { Icon(Icons.Filled.Smartphone, null, Modifier.size(15.dp)) }, label = { Text("UPI ID") })
-                                FilterChip(selected = tab == "netbanking", onClick = { tab = "netbanking"; error = null }, leadingIcon = { Icon(Icons.Filled.AccountBalance, null, Modifier.size(15.dp)) }, label = { Text("Net Bank") })
-                                FilterChip(selected = tab == "card", onClick = { tab == "card"; error = null }, leadingIcon = { Icon(Icons.Filled.CreditCard, null, Modifier.size(15.dp)) }, label = { Text("Card") })
+                                FilterChip(selected = tab == "upi_qr", onClick = { tab = "upi_qr"; error = null }, leadingIcon = { Icon(Icons.Filled.QrCode2, null, Modifier.size(15.dp)) }, label = { Text(stringResource(R.string.dp_tab_qr)) })
+                                FilterChip(selected = tab == "upi_id", onClick = { tab = "upi_id"; error = null }, leadingIcon = { Icon(Icons.Filled.Smartphone, null, Modifier.size(15.dp)) }, label = { Text(stringResource(R.string.dp_tab_upi)) })
+                                FilterChip(selected = tab == "netbanking", onClick = { tab = "netbanking"; error = null }, leadingIcon = { Icon(Icons.Filled.AccountBalance, null, Modifier.size(15.dp)) }, label = { Text(stringResource(R.string.dp_tab_bank)) })
+                                FilterChip(selected = tab == "card", onClick = { tab == "card"; error = null }, leadingIcon = { Icon(Icons.Filled.CreditCard, null, Modifier.size(15.dp)) }, label = { Text(stringResource(R.string.dp_tab_card)) })
                             }
 
                             when (tab) {
@@ -459,7 +461,7 @@ fun FarmerDemoPaymentDialog(
                                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                                             ) {
                                                 if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onPrimary)
-                                                else Text("I have scanned, continue", fontWeight = FontWeight.Bold)
+                                                else Text(stringResource(R.string.dp_scanned_continue), fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
@@ -553,7 +555,7 @@ fun FarmerDemoPaymentDialog(
                                     onClick = ::handleSwitchToNursery,
                                     modifier = Modifier.align(Alignment.CenterHorizontally),
                                 ) {
-                                    Text("Prefer to pay later? Switch to Pay at nursery", color = EmeraldPrimary, fontWeight = FontWeight.SemiBold)
+                                    Text(stringResource(R.string.dp_switch_link), color = EmeraldPrimary, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -569,7 +571,7 @@ fun FarmerDemoPaymentDialog(
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Icon(Icons.Filled.Lock, null, tint = EmeraldPrimary, modifier = Modifier.size(15.dp))
-                                        Text("Approve payment", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary)
+                                        Text(stringResource(R.string.dp_approve_payment), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary)
                                     }
                                     Text("Amount: $amountText · $reqTag", style = MaterialTheme.typography.bodySmall)
                                     attempt?.maskedInstrument?.takeIf { it.isNotBlank() }?.let {
@@ -580,7 +582,7 @@ fun FarmerDemoPaymentDialog(
 
                             when (nextStep) {
                                 "mpin" -> {
-                                    Text("Enter 4-digit UPI MPIN (Demo MPIN: 1234)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(stringResource(R.string.dp_mpin_prompt), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
                                         border = BorderStroke(1.dp, EmeraldPrimary),
@@ -644,7 +646,7 @@ fun FarmerDemoPaymentDialog(
 
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 OutlinedButton(enabled = !busy, onClick = { resetToMethod(tab) }, shape = RoundedCornerShape(12.dp)) {
-                                    Text("Back")
+                                    Text(stringResource(R.string.back))
                                 }
                                 Button(
                                     enabled = !busy,
@@ -653,7 +655,7 @@ fun FarmerDemoPaymentDialog(
                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 ) {
                                     if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onPrimary)
-                                    else Text("Submit", fontWeight = FontWeight.Bold)
+                                    else Text(stringResource(R.string.dp_submit), fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -685,7 +687,7 @@ fun FarmerDemoPaymentDialog(
                                 Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Icon(Icons.Filled.CheckCircle, null, tint = AccentGreen, modifier = Modifier.size(46.dp))
                                     Text(
-                                        text = if (switchedToNursery) "Switched to Pay at nursery" else "Payment Successful!",
+                                        text = if (switchedToNursery) stringResource(R.string.dp_switched_title) else stringResource(R.string.dp_success_title),
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                         color = EmeraldPrimary,
                                         textAlign = TextAlign.Center,
@@ -728,7 +730,7 @@ fun FarmerDemoPaymentDialog(
                                                 if (pdfBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
                                                 else Icon(Icons.Filled.Download, null, Modifier.size(16.dp))
                                                 Spacer(Modifier.width(4.dp))
-                                                Text("Receipt PDF", style = MaterialTheme.typography.labelMedium)
+                                                Text(stringResource(R.string.dp_receipt_pdf), style = MaterialTheme.typography.labelMedium)
                                             }
                                             OutlinedButton(
                                                 enabled = !pdfBusy,
@@ -736,12 +738,12 @@ fun FarmerDemoPaymentDialog(
                                                 shape = RoundedCornerShape(12.dp),
                                             ) {
                                                 Icon(Icons.Filled.Print, null, Modifier.size(16.dp))
-                                                Text(" Print")
+                                                Text(" " + stringResource(R.string.fo_btn_print))
                                             }
                                         }
                                     }
                                     OutlinedButton(onClick = onViewRequests, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                                        Text("View My Requests")
+                                        Text(stringResource(R.string.fm_btn_view_requests))
                                     }
                                 }
                             }

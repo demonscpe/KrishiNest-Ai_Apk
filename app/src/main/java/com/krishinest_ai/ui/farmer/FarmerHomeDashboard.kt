@@ -71,9 +71,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.krishinest_ai.R
 import com.krishinest_ai.backend.FarmerBackendService.FarmerListingItem
 import com.krishinest_ai.backend.FarmerBackendService.PublicNurseryItem
 import com.krishinest_ai.ui.components.CardListSkeletonLayout
@@ -103,13 +105,11 @@ fun FarmerHomePremiumDashboard(
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
 
-    val greeting = remember {
-        val hour = LocalTime.now().hour
-        when {
-            hour < 12 -> "Good morning"
-            hour < 17 -> "Good afternoon"
-            else -> "Good evening"
-        }
+    val greetingHour = remember { LocalTime.now().hour }
+    val greeting = when {
+        greetingHour < 12 -> stringResource(R.string.greeting_morning)
+        greetingHour < 17 -> stringResource(R.string.greeting_afternoon)
+        else -> stringResource(R.string.greeting_evening)
     }
 
     val openOrders = remember(state.orders) {
@@ -168,7 +168,7 @@ fun FarmerHomePremiumDashboard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = state.farmerName.ifBlank { "Farmer" },
+                            text = state.farmerName.ifBlank { stringResource(R.string.farmer_role) },
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1,
                             softWrap = false,
@@ -176,12 +176,12 @@ fun FarmerHomePremiumDashboard(
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         if (isVerifiedFarmer) {
-                            Icon(Icons.Filled.Verified, "Verified Farmer", tint = AccentGreen, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Verified, stringResource(R.string.farmer_verified_badge), tint = AccentGreen, modifier = Modifier.size(16.dp))
                         }
                     }
                     Text(
-                        text = if (isVerifiedFarmer) "Verified Farmer"
-                        else "${state.fields.size} field(s) · ${activeCrops.size} crop(s)",
+                        text = if (isVerifiedFarmer) stringResource(R.string.farmer_verified_badge)
+                        else stringResource(R.string.fh_kpi_farm_area_sub, state.fields.size, state.plots.size),
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isVerifiedFarmer) EmeraldPrimary else colors.onSurfaceVariant,
                         maxLines = 1,
@@ -222,10 +222,10 @@ fun FarmerHomePremiumDashboard(
                         val holdWater = (w?.rainChancePercent ?: 0) >= 50
                         val highHeat = (w?.tempC ?: 28) >= 35
                         val tipLine = when {
-                            w == null -> "Tap to open Water & ISRO Borewell Planner for your fields."
-                            holdWater -> "Rain likely (${w.rainChancePercent}%) — Pause irrigation today & check field drainage."
-                            highHeat -> "High heat (${w.tempC}°C) — Irrigate early morning or after 5 PM."
-                            else -> w.tip.ifBlank { "Ideal conditions for watering, crop checks & GPS marking." }
+                            w == null -> stringResource(R.string.fh_weather_fallback)
+                            holdWater -> stringResource(R.string.fh_rain_tip, w.rainChancePercent)
+                            highHeat -> stringResource(R.string.fh_heat_tip, w.tempC)
+                            else -> w.tip.ifBlank { stringResource(R.string.fh_default_tip) }
                         }
                         Surface(
                             shape = RoundedCornerShape(20.dp),
@@ -251,12 +251,16 @@ fun FarmerHomePremiumDashboard(
                                         }
                                         Column {
                                             Text(
-                                                text = if (w != null) "${w.tempC}°C · Rain ${w.rainChancePercent}%" else "Farm Weather Pulse",
+                                                text = if (w != null) "${w.tempC}°C · ${w.rainChancePercent}%" else stringResource(R.string.fh_farm_weather_pulse),
                                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                                 color = Color.White,
                                             )
                                             Text(
-                                                text = if (holdWater) "Hold Irrigation" else if (highHeat) "Heat Advisory" else "Good Farm Day",
+                                                text = when {
+                                                    holdWater -> stringResource(R.string.fh_hold_irrigation)
+                                                    highHeat -> stringResource(R.string.fh_heat_advisory)
+                                                    else -> stringResource(R.string.fh_good_farm_day)
+                                                },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = Color.White.copy(alpha = 0.85f),
                                             )
@@ -266,10 +270,10 @@ fun FarmerHomePremiumDashboard(
                                 }
                                 Text(tipLine, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.94f))
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    HeroStatPill("${"%.2f".format(totalAcres)} Acres")
-                                    HeroStatPill("${activeCrops.size} Active Crops")
-                                    HeroStatPill("${state.nurseries.size} Nurseries")
-                                    if (avgSurvival != null) HeroStatPill("${"%.0f".format(avgSurvival)}% Survival")
+                                    HeroStatPill(stringResource(R.string.fh_acres_pill, "%.2f".format(totalAcres)))
+                                    HeroStatPill(stringResource(R.string.fh_active_crops_pill, activeCrops.size))
+                                    HeroStatPill(stringResource(R.string.fh_nurseries_pill, state.nurseries.size))
+                                    if (avgSurvival != null) HeroStatPill(stringResource(R.string.fh_survival_pill, "%.0f".format(avgSurvival)))
                                 }
                             }
                         }
@@ -281,8 +285,8 @@ fun FarmerHomePremiumDashboard(
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (payReadyOrders.isNotEmpty()) {
                                     AttentionActionBanner(
-                                        title = "${payReadyOrders.size} confirmed order(s) ready to pay",
-                                        subtitle = "Total ₹${payReadyAmount.toInt()} · Tap to pay via UPI QR / MPIN, Net Bank or Card.",
+                                        title = stringResource(R.string.fh_ready_to_pay_title, payReadyOrders.size),
+                                        subtitle = stringResource(R.string.fh_ready_to_pay_sub, payReadyAmount.toInt()),
                                         icon = Icons.Filled.Payments,
                                         accent = EmeraldPrimary,
                                         onClick = { onNavigateTab(FarmerTab.REQUESTS) },
@@ -290,8 +294,8 @@ fun FarmerHomePremiumDashboard(
                                 }
                                 if (totalUnread > 0) {
                                     AttentionActionBanner(
-                                        title = "$totalUnread new message(s) from nurseries",
-                                        subtitle = "Tap to view order or custom plant request chat.",
+                                        title = stringResource(R.string.fh_unread_msgs_title, totalUnread),
+                                        subtitle = stringResource(R.string.fh_unread_msgs_sub),
                                         icon = Icons.Filled.CheckCircle,
                                         accent = Color(0xFF0284C7),
                                         onClick = { onNavigateTab(FarmerTab.REQUESTS) },
@@ -299,8 +303,8 @@ fun FarmerHomePremiumDashboard(
                                 }
                                 if (!isVerifiedFarmer) {
                                     AttentionActionBanner(
-                                        title = "Farmer Verification ($uploadedCoreDocs/5 docs)",
-                                        subtitle = "Upload Patta, 1-B, 1-A, Aadhaar & Bank Passbook to unlock Verified badge.",
+                                        title = stringResource(R.string.fh_verify_docs_title, uploadedCoreDocs),
+                                        subtitle = stringResource(R.string.fh_verify_docs_sub),
                                         icon = Icons.Filled.WarningAmber,
                                         accent = Color(0xFFB45309),
                                         onClick = { onNavigateTab(FarmerTab.PROFILE) },
@@ -315,18 +319,18 @@ fun FarmerHomePremiumDashboard(
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 PremiumKpiTile(
-                                    label = "Farm Area",
+                                    label = stringResource(R.string.fh_kpi_farm_area),
                                     value = "${"%.2f".format(totalAcres)} ac",
-                                    sub = "${state.fields.size} fields · ${state.plots.size} plots",
+                                    sub = stringResource(R.string.fh_kpi_farm_area_sub, state.fields.size, state.plots.size),
                                     icon = Icons.Filled.LocationOn,
                                     accent = EmeraldPrimary,
                                     modifier = Modifier.weight(1f),
                                     onClick = { onNavigateTab(FarmerTab.LANDS) },
                                 )
                                 PremiumKpiTile(
-                                    label = "Active Crops",
+                                    label = stringResource(R.string.fh_kpi_active_crops),
                                     value = activeCrops.size.toString(),
-                                    sub = avgSurvival?.let { "${"%.0f".format(it)}% avg survival" } ?: "Track survival",
+                                    sub = avgSurvival?.let { stringResource(R.string.fh_kpi_survival_sub, "%.0f".format(it)) } ?: stringResource(R.string.fh_kpi_track_survival),
                                     icon = Icons.Filled.Eco,
                                     accent = AccentGreen,
                                     modifier = Modifier.weight(1f),
@@ -335,18 +339,18 @@ fun FarmerHomePremiumDashboard(
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 PremiumKpiTile(
-                                    label = "Open Orders",
+                                    label = stringResource(R.string.fh_kpi_open_orders),
                                     value = openOrders.size.toString(),
-                                    sub = if (payReadyOrders.isNotEmpty()) "${payReadyOrders.size} ready to pay" else "${state.plantRequests.size} requests",
+                                    sub = if (payReadyOrders.isNotEmpty()) stringResource(R.string.fh_kpi_ready_to_pay_sub, payReadyOrders.size) else stringResource(R.string.fh_kpi_requests_sub, state.plantRequests.size),
                                     icon = Icons.Filled.ShoppingBag,
                                     accent = Color(0xFF0284C7),
                                     modifier = Modifier.weight(1f),
                                     onClick = { onNavigateTab(FarmerTab.REQUESTS) },
                                 )
                                 PremiumKpiTile(
-                                    label = "Market Live",
+                                    label = stringResource(R.string.fh_kpi_market_live),
                                     value = state.listings.size.toString(),
-                                    sub = "${state.nurseries.size} nurseries",
+                                    sub = stringResource(R.string.fh_nurseries_pill, state.nurseries.size),
                                     icon = Icons.Filled.Storefront,
                                     accent = Color(0xFFB45309),
                                     modifier = Modifier.weight(1f),
@@ -359,29 +363,29 @@ fun FarmerHomePremiumDashboard(
                     // [4] QUICK ACTIONS STRIP
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Quick actions", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                            Text(stringResource(R.string.quick_actions), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                HomeActionPill("Buy Plants", Icons.Filled.Storefront) { onNavigateTab(FarmerTab.MARKET) }
-                                HomeActionPill("Request", Icons.Filled.Eco) { onNavigateTab(FarmerTab.MARKET) }
-                                HomeActionPill("Verify QR", Icons.Filled.QrCodeScanner, onOpenPassportVerify)
-                                HomeActionPill("Plant Scan", Icons.Filled.CameraAlt, onOpenPlantScan)
-                                HomeActionPill("ISRO Water", Icons.Filled.WaterDrop) { onNavigateTab(FarmerTab.LANDS) }
-                                HomeActionPill("Schemes", Icons.Filled.AccountBalance, onOpenSchemes)
-                                HomeActionPill("AI Chat", Icons.Filled.AutoAwesome, onOpenRagChat)
+                                HomeActionPill(stringResource(R.string.fh_qa_buy_plants), Icons.Filled.Storefront) { onNavigateTab(FarmerTab.MARKET) }
+                                HomeActionPill(stringResource(R.string.fh_qa_request), Icons.Filled.Eco) { onNavigateTab(FarmerTab.MARKET) }
+                                HomeActionPill(stringResource(R.string.fh_qa_verify_qr), Icons.Filled.QrCodeScanner, onOpenPassportVerify)
+                                HomeActionPill(stringResource(R.string.fh_qa_plant_scan), Icons.Filled.CameraAlt, onOpenPlantScan)
+                                HomeActionPill(stringResource(R.string.fh_qa_isro_water), Icons.Filled.WaterDrop) { onNavigateTab(FarmerTab.LANDS) }
+                                HomeActionPill(stringResource(R.string.fh_qa_schemes), Icons.Filled.AccountBalance, onOpenSchemes)
+                                HomeActionPill(stringResource(R.string.fh_qa_ai_chat), Icons.Filled.AutoAwesome, onOpenRagChat)
                             }
                         }
                     }
 
                     // [5] MY CROPS & SURVIVAL PULSE
                     item {
-                        SectionHeaderRow("My Crops & Survival", "Lands & Map") { onNavigateTab(FarmerTab.LANDS) }
+                        SectionHeaderRow(stringResource(R.string.fh_sec_crops), stringResource(R.string.fh_act_lands_map)) { onNavigateTab(FarmerTab.LANDS) }
                     }
                     if (activeCrops.isEmpty()) {
                         item {
                             EmptySectionCard(
-                                title = "No active crops tracked yet",
-                                body = "Map your field boundary with GPS, add plots, and track watering, growth & survival.",
-                                cta = "Open My Lands",
+                                title = stringResource(R.string.fh_empty_crops_title),
+                                body = stringResource(R.string.fh_empty_crops_body),
+                                cta = stringResource(R.string.fh_open_my_lands),
                                 onClick = { onNavigateTab(FarmerTab.LANDS) },
                             )
                         }
@@ -432,21 +436,21 @@ fun FarmerHomePremiumDashboard(
 
                     // [6] ISRO BOREWELL, WATER & CROP PLANNING HUB
                     item {
-                        SectionHeaderRow("ISRO Water & Crop Planning", "Open Hub") { onNavigateTab(FarmerTab.LANDS) }
+                        SectionHeaderRow(stringResource(R.string.fh_sec_isro), stringResource(R.string.fh_act_open_hub)) { onNavigateTab(FarmerTab.LANDS) }
                         Spacer(Modifier.height(6.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 MiniServiceTile(
-                                    title = "Bhuvan Borewell",
-                                    sub = "Groundwater map",
+                                    title = stringResource(R.string.fh_tile_bhuvan),
+                                    sub = stringResource(R.string.fh_tile_bhuvan_sub),
                                     icon = Icons.Filled.SatelliteAlt,
                                     tint = Color(0xFF0284C7),
                                     modifier = Modifier.weight(1f),
                                     onClick = { openUrl("https://bhuvan-app1.nrsc.gov.in/gwis/") },
                                 )
                                 MiniServiceTile(
-                                    title = "IN-GRES Aquifer",
-                                    sub = "Block water safety",
+                                    title = stringResource(R.string.fh_tile_ingres),
+                                    sub = stringResource(R.string.fh_tile_ingres_sub),
                                     icon = Icons.Filled.Public,
                                     tint = Color(0xFF0369A1),
                                     modifier = Modifier.weight(1f),
@@ -455,16 +459,16 @@ fun FarmerHomePremiumDashboard(
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 MiniServiceTile(
-                                    title = "ISRO VEDAS",
-                                    sub = "Soil moisture",
+                                    title = stringResource(R.string.fh_tile_vedas),
+                                    sub = stringResource(R.string.fh_tile_vedas_sub),
                                     icon = Icons.Filled.WaterDrop,
                                     tint = Color(0xFF0D9488),
                                     modifier = Modifier.weight(1f),
                                     onClick = { openUrl("https://vedas.sac.gov.in") },
                                 )
                                 MiniServiceTile(
-                                    title = "Crop Planner",
-                                    sub = "Kharif/Rabi/Zaid",
+                                    title = stringResource(R.string.fh_tile_planner),
+                                    sub = stringResource(R.string.fh_tile_planner_sub),
                                     icon = Icons.Filled.Eco,
                                     tint = EmeraldPrimary,
                                     modifier = Modifier.weight(1f),
@@ -476,14 +480,14 @@ fun FarmerHomePremiumDashboard(
 
                     // [7] RECENT ORDERS & CUSTOM REQUESTS
                     item {
-                        SectionHeaderRow("Recent Orders", "See all") { onNavigateTab(FarmerTab.REQUESTS) }
+                        SectionHeaderRow(stringResource(R.string.fh_sec_recent_orders), stringResource(R.string.see_all)) { onNavigateTab(FarmerTab.REQUESTS) }
                     }
                     if (state.orders.isEmpty()) {
                         item {
                             EmptySectionCard(
-                                title = "No seedling orders yet",
-                                body = "Browse verified nurseries and request healthy traceable seedlings.",
-                                cta = "Browse Market",
+                                title = stringResource(R.string.fh_empty_orders_title),
+                                body = stringResource(R.string.fh_empty_orders_body),
+                                cta = stringResource(R.string.browse_marketplace),
                                 onClick = { onNavigateTab(FarmerTab.MARKET) },
                             )
                         }
@@ -514,7 +518,7 @@ fun FarmerHomePremiumDashboard(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            if (readyToPay) "Confirmed — Pay Now available"
+                                            if (readyToPay) stringResource(R.string.fh_confirmed_pay_now)
                                             else o.status.replaceFirstChar(Char::uppercase),
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                             color = if (readyToPay) EmeraldPrimary else colors.onSurfaceVariant,
@@ -529,7 +533,7 @@ fun FarmerHomePremiumDashboard(
                     // [8] FRESH FROM VERIFIED NURSERIES (horizontal carousel)
                     if (state.listings.isNotEmpty()) {
                         item {
-                            SectionHeaderRow("Fresh Seedlings Live", "Market") { onNavigateTab(FarmerTab.MARKET) }
+                            SectionHeaderRow(stringResource(R.string.fh_sec_fresh_seedlings), stringResource(R.string.nav_market)) { onNavigateTab(FarmerTab.MARKET) }
                             Spacer(Modifier.height(6.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(state.listings.take(6), key = { it.id }) { item ->
@@ -542,7 +546,7 @@ fun FarmerHomePremiumDashboard(
                     // [9] TOP PARTNER NURSERIES (horizontal carousel with real nursery names)
                     if (state.nurseries.isNotEmpty()) {
                         item {
-                            SectionHeaderRow("Partner Nurseries", "See all") { onNavigateTab(FarmerTab.MARKET) }
+                            SectionHeaderRow(stringResource(R.string.fh_sec_partner_nurseries), stringResource(R.string.see_all)) { onNavigateTab(FarmerTab.MARKET) }
                             Spacer(Modifier.height(6.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(state.nurseries.take(6), key = { it.publicId }) { n ->
@@ -563,11 +567,11 @@ fun FarmerHomePremiumDashboard(
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Icon(Icons.Filled.AccountBalance, null, tint = EmeraldPrimary, modifier = Modifier.size(20.dp))
-                                        Text("Farmer Schemes & Docs", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                        Text(stringResource(R.string.fh_schemes_docs_title), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                                     }
                                     Surface(color = if (isVerifiedFarmer) AccentGreen.copy(alpha = 0.16f) else Sun.copy(alpha = 0.18f), shape = RoundedCornerShape(99.dp)) {
                                         Text(
-                                            if (isVerifiedFarmer) "Verified" else "$uploadedCoreDocs/5 docs",
+                                            if (isVerifiedFarmer) stringResource(R.string.verified_badge) else "$uploadedCoreDocs/5 docs",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             color = if (isVerifiedFarmer) EmeraldPrimary else Color(0xFF8C5A00),
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -582,17 +586,17 @@ fun FarmerHomePremiumDashboard(
                                     modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp)),
                                 )
                                 Text(
-                                    if (isVerifiedFarmer) "All 5 core documents uploaded — ready for PM-KISAN, PMFBY, KCC & subsidies."
-                                    else "Keep Patta, 1-B, 1-A, Aadhaar & Bank Passbook uploaded to unlock scheme readiness.",
+                                    if (isVerifiedFarmer) stringResource(R.string.fh_schemes_verified_desc)
+                                    else stringResource(R.string.fh_schemes_pending_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     OutlinedButton(onClick = { onNavigateTab(FarmerTab.PROFILE) }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
-                                        Text(if (isVerifiedFarmer) "My Docs" else "Upload Docs")
+                                        Text(if (isVerifiedFarmer) stringResource(R.string.fh_btn_my_docs) else stringResource(R.string.fh_btn_upload_docs))
                                     }
                                     Button(onClick = onOpenSchemes, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
-                                        Text("View Schemes")
+                                        Text(stringResource(R.string.fh_btn_view_schemes))
                                     }
                                 }
                             }
@@ -612,7 +616,7 @@ fun FarmerHomePremiumDashboard(
                                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Icon(Icons.Filled.Bookmark, null, tint = EmeraldPrimary, modifier = Modifier.size(20.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text("${state.wishlist.size} Wishlist Alert(s) Active", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary)
+                                        Text(stringResource(R.string.fh_wishlist_active, state.wishlist.size), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary)
                                         Text(state.wishlist.take(3).joinToString(", ") { it.crop }, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = EmeraldPrimary)

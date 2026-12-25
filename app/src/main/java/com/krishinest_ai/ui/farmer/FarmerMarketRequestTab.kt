@@ -53,10 +53,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.krishinest_ai.R
 import com.krishinest_ai.backend.FarmerBackendService.PublicNurseryItem
 import com.krishinest_ai.data.PlantRequestItem
 import com.krishinest_ai.ui.components.AppTextField
@@ -135,10 +137,10 @@ fun MarketPlantRequestTab(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Filled.Eco, null, tint = Color.White, modifier = Modifier.size(22.dp))
-                        Text("Custom Plant Request", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
+                        Text(stringResource(R.string.fmr_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
                     }
                     Text(
-                        "Need specific seedlings? Select a nursery, enter plant details, and once confirmed the nursery grows and delivers them to you.",
+                        stringResource(R.string.fmr_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.9f),
                     )
@@ -162,8 +164,8 @@ fun MarketPlantRequestTab(
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("1. Select Nursery", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                        FilterChip(selected = verifiedOnly, onClick = { verifiedOnly = !verifiedOnly }, label = { Text("Verified") })
+                        Text(stringResource(R.string.fmr_step_1), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                        FilterChip(selected = verifiedOnly, onClick = { verifiedOnly = !verifiedOnly }, label = { Text(stringResource(R.string.verified_badge)) })
                     }
                     AppTextField(
                         value = nurserySearch,
@@ -255,7 +257,7 @@ fun MarketPlantRequestTab(
                 border = BorderStroke(1.dp, colors.outlineVariant),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("2. Enter Plant Request Details", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    Text(stringResource(R.string.fmr_step_2), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                     selectedNursery?.let { sn ->
                         Surface(color = colors.primaryContainer.copy(alpha = 0.6f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                             Text("Sending to: ${sn.nurseryName}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
@@ -335,11 +337,11 @@ fun MarketPlantRequestTab(
                         if (busy) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onPrimary)
                             Spacer(Modifier.width(8.dp))
-                            Text("Submitting request…", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.fmr_submitting), fontWeight = FontWeight.Bold)
                         } else {
                             Icon(Icons.AutoMirrored.Filled.Send, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(if (state.isOnline) "Submit Plant Request" else "Offline — Connect to request", fontWeight = FontWeight.Bold)
+                            Text(if (state.isOnline) stringResource(R.string.fmr_submit_btn) else stringResource(R.string.farmer_offline_upload_btn), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -350,8 +352,8 @@ fun MarketPlantRequestTab(
         if (state.plantRequests.isNotEmpty()) {
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Your Recent Requests (${state.plantRequests.size})", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                    TextButton(onClick = onViewRequests) { Text("See all") }
+                    Text(stringResource(R.string.fmr_recent_title, state.plantRequests.size), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    TextButton(onClick = onViewRequests) { Text(stringResource(R.string.see_all)) }
                 }
             }
             items(state.plantRequests.take(3), key = { it.id }) { req ->
@@ -363,7 +365,7 @@ fun MarketPlantRequestTab(
     submittedSummary?.let { summary ->
         AlertDialog(
             onDismissRequest = { submittedSummary = null },
-            title = { Text("Plant Request Sent!") },
+            title = { Text(stringResource(R.string.fmr_sent_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(summary, fontWeight = FontWeight.SemiBold, color = EmeraldPrimary)
@@ -375,11 +377,11 @@ fun MarketPlantRequestTab(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { submittedSummary = null }) { Text("Request Another") }
+                TextButton(onClick = { submittedSummary = null }) { Text(stringResource(R.string.fmr_request_another)) }
             },
             confirmButton = {
                 Button(onClick = { submittedSummary = null; onViewRequests() }) {
-                    Text("View My Requests")
+                    Text(stringResource(R.string.fm_btn_view_requests))
                 }
             },
         )

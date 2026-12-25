@@ -75,10 +75,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.krishinest_ai.R
 import com.krishinest_ai.backend.FarmerBackendService.DemoPaymentAttempt
 import com.krishinest_ai.backend.FarmerBackendService.DemoPaymentAuthResult
 import com.krishinest_ai.backend.FarmerBackendService.FarmerListingItem
@@ -225,7 +227,7 @@ fun FarmerMarketTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Marketplace",
+                        text = stringResource(R.string.fm_title),
                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                     )
                     IconButton(onClick = onRefresh) {
@@ -233,10 +235,10 @@ fun FarmerMarketTab(
                     }
                 }
                 PrimaryTabRow(selectedTabIndex = segment) {
-                    Tab(selected = segment == 0, onClick = { segment = 0 }, text = { Text("Seedlings (${filteredListings.size})", maxLines = 1) })
-                    Tab(selected = segment == 1, onClick = { segment = 1 }, text = { Text("Nurseries (${filteredNurseries.size})", maxLines = 1) })
-                    Tab(selected = segment == 2, onClick = { segment = 2 }, text = { Text("Request", maxLines = 1) })
-                    Tab(selected = segment == 3, onClick = { segment = 3 }, text = { Text("Wishlist (${state.wishlist.size})", maxLines = 1) })
+                    Tab(selected = segment == 0, onClick = { segment = 0 }, text = { Text(stringResource(R.string.fm_tab_seedlings, filteredListings.size), maxLines = 1) })
+                    Tab(selected = segment == 1, onClick = { segment = 1 }, text = { Text(stringResource(R.string.fm_tab_nurseries, filteredNurseries.size), maxLines = 1) })
+                    Tab(selected = segment == 2, onClick = { segment = 2 }, text = { Text(stringResource(R.string.fm_tab_request), maxLines = 1) })
+                    Tab(selected = segment == 3, onClick = { segment = 3 }, text = { Text(stringResource(R.string.fm_tab_wishlist, state.wishlist.size), maxLines = 1) })
                 }
             }
         }
@@ -262,36 +264,37 @@ fun FarmerMarketTab(
                                 AppTextField(
                                     value = search,
                                     onValueChange = { search = it },
-                                    label = "Search crop, variety, or nursery…",
+                                    label = stringResource(R.string.fm_search_hint),
                                     leadingIcon = Icons.Filled.Search,
                                 )
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     FilterChip(
                                         selected = verifiedOnly,
                                         onClick = { verifiedOnly = !verifiedOnly },
-                                        label = { Text("Verified") },
+                                        label = { Text(stringResource(R.string.verified_badge)) },
                                     )
                                     FilterChip(
                                         selected = deliveryOnly,
                                         onClick = { deliveryOnly = !deliveryOnly },
-                                        label = { Text("Delivery") },
+                                        label = { Text(stringResource(R.string.delivery_badge)) },
                                     )
                                     listOf(
-                                        "recommended" to "Best match",
-                                        "price_asc" to "Price ↑",
-                                        "stock_desc" to "Stock ↓",
-                                        "rating_desc" to "Top rated",
+                                        "recommended" to stringResource(R.string.fm_sort_best),
+                                        "price_asc" to stringResource(R.string.fm_sort_price),
+                                        "stock_desc" to stringResource(R.string.fm_sort_stock),
+                                        "rating_desc" to stringResource(R.string.fm_sort_rating),
                                     ).forEach { (k, lbl) ->
                                         FilterChip(selected = sortMode == k, onClick = { sortMode = k }, label = { Text(lbl) })
                                     }
                                 }
                                 if (availableCategories.isNotEmpty()) {
+                                    val allCatLabel = stringResource(R.string.fm_filter_all)
                                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         (listOf("All") + availableCategories).forEach { cat ->
                                             FilterChip(
                                                 selected = categoryFilter == cat,
                                                 onClick = { categoryFilter = cat },
-                                                label = { Text(cat.replaceFirstChar(Char::uppercase), maxLines = 1) },
+                                                label = { Text(if (cat == "All") allCatLabel else cat.replaceFirstChar(Char::uppercase), maxLines = 1) },
                                             )
                                         }
                                     }
@@ -306,8 +309,8 @@ fun FarmerMarketTab(
                                 item {
                                     Surface(color = colors.surfaceVariant.copy(alpha = 0.5f), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                                         Text(
-                                            text = if (state.listings.isEmpty()) "No published seedlings available right now. Check back soon or add a Wishlist alert!"
-                                            else "No seedlings match your current filters.",
+                                            text = if (state.listings.isEmpty()) stringResource(R.string.fm_empty_listings)
+                                            else stringResource(R.string.fm_empty_listings_filter),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.onSurfaceVariant,
                                             modifier = Modifier.padding(16.dp),
@@ -380,7 +383,7 @@ fun FarmerMarketTab(
                                                 onClick = { checkoutListing = l },
                                                 shape = RoundedCornerShape(12.dp),
                                             ) {
-                                                Text("Order", fontWeight = FontWeight.Bold)
+                                                Text(stringResource(R.string.fm_btn_order), fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
@@ -393,8 +396,8 @@ fun FarmerMarketTab(
                                 item {
                                     Surface(color = colors.surfaceVariant.copy(alpha = 0.5f), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                                         Text(
-                                            text = if (state.nurseries.isEmpty()) "No nurseries listed yet. Pull down to refresh."
-                                            else "No nurseries match your current filters.",
+                                            text = if (state.nurseries.isEmpty()) stringResource(R.string.fm_empty_nurseries)
+                                            else stringResource(R.string.fm_empty_nurseries_filter),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.onSurfaceVariant,
                                             modifier = Modifier.padding(16.dp),
@@ -492,7 +495,7 @@ fun FarmerMarketTab(
                                                 shape = RoundedCornerShape(12.dp),
                                                 modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                                             ) {
-                                                Text("View Page")
+                                                Text(stringResource(R.string.fm_btn_view_page))
                                             }
                                             Button(
                                                 enabled = state.isOnline,
@@ -500,7 +503,7 @@ fun FarmerMarketTab(
                                                 shape = RoundedCornerShape(12.dp),
                                                 modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                                             ) {
-                                                Text("Custom Request")
+                                                Text(stringResource(R.string.fm_btn_custom_request))
                                             }
                                         }
                                     }
@@ -512,7 +515,7 @@ fun FarmerMarketTab(
                             item {
                                 Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("Restock Wishlist Alerts", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                        Text(stringResource(R.string.fm_wishlist_title), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             AppTextField(value = wishCrop, onValueChange = { wishCrop = it }, label = "Crop (e.g., Tomato)", modifier = Modifier.weight(1f))
                                             AppTextField(value = wishVariety, onValueChange = { wishVariety = it }, label = "Variety", modifier = Modifier.weight(1f))
@@ -526,7 +529,7 @@ fun FarmerMarketTab(
                                             modifier = Modifier.fillMaxWidth(),
                                         ) {
                                             Icon(Icons.Filled.BookmarkAdd, null, modifier = Modifier.size(18.dp))
-                                            Text("  Notify me when listed")
+                                            Text("  " + stringResource(R.string.fm_wishlist_btn))
                                         }
                                     }
                                 }
@@ -534,7 +537,7 @@ fun FarmerMarketTab(
                             if (state.wishlist.isEmpty()) {
                                 item {
                                     Surface(color = colors.surfaceVariant.copy(alpha = 0.5f), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                                        Text("No wishlist alerts yet. Add a crop above to get notified when a nursery lists it.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+                                        Text(stringResource(R.string.fm_wishlist_empty), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.padding(16.dp))
                                     }
                                 }
                             }
@@ -543,7 +546,7 @@ fun FarmerMarketTab(
                                     Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Column {
                                             Text("${w.crop}${if (w.variety.isNotBlank()) " · ${w.variety}" else ""}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                            Text("Alert active", style = MaterialTheme.typography.labelSmall, color = AccentGreen)
+                                            Text(stringResource(R.string.fm_alert_active), style = MaterialTheme.typography.labelSmall, color = AccentGreen)
                                         }
                                         IconButton(onClick = { onDeleteWishlist(w.id) }) {
                                             Icon(Icons.Filled.Delete, contentDescription = "Delete", tint = ErrorLight)
@@ -671,7 +674,7 @@ fun FarmerMarketTab(
                 }
                 Surface(color = Sun.copy(alpha = 0.14f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        "Payment opens after the nursery confirms your order — you can then pay online (UPI / Net Banking / Card) or pay at the nursery.",
+                        stringResource(R.string.fm_pay_after_confirm_note),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFF8C5A00),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -704,7 +707,7 @@ fun FarmerMarketTab(
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                 ) {
                     Text(
-                        if (busy) "Submitting order…" else "Submit Order Request (₹${"%.2f".format(totalPrice)})",
+                        if (busy) stringResource(R.string.processing_label) else stringResource(R.string.fm_submit_order_btn, "%.2f".format(totalPrice)),
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -717,13 +720,13 @@ fun FarmerMarketTab(
     placedNurseryOrder?.let { ord ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { placedNurseryOrder = null },
-            title = { Text("Order Request Sent!") },
+            title = { Text(stringResource(R.string.fm_order_sent_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("${ord.requestCode} · ${ord.crop} (${ord.plants} plants)", fontWeight = FontWeight.Bold, color = EmeraldPrimary)
                     Text("Total: ₹${"%.2f".format(ord.totalAmount)}", style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "The Pay Now button will appear in My Requests as soon as the nursery confirms your order.",
+                        stringResource(R.string.fm_order_sent_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
@@ -731,7 +734,7 @@ fun FarmerMarketTab(
             },
             confirmButton = {
                 Button(onClick = { placedNurseryOrder = null; onViewRequests() }) {
-                    Text("View My Requests")
+                    Text(stringResource(R.string.fm_btn_view_requests))
                 }
             },
         )

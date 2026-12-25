@@ -46,10 +46,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.krishinest_ai.R
 import com.krishinest_ai.backend.FarmerBackendService.FarmerFieldData
 import com.krishinest_ai.data.WeatherSummary
 import com.krishinest_ai.ui.components.AppTextField
@@ -270,7 +272,7 @@ fun BorewellWaterCheckCard(
                     Icon(Icons.Filled.WaterDrop, null, tint = Color(0xFF0284C7), modifier = Modifier.padding(7.dp).size(18.dp))
                 }
                 Column(Modifier.weight(1f)) {
-                    Text("Borewell & Water Check Planner", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    Text(stringResource(R.string.fl_borewell_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                     Text("Estimate pump runtime, daily liters & check Bhuvan groundwater", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
             }
@@ -404,7 +406,7 @@ fun CropAndLandPlannerCard(
                     Icon(Icons.Filled.Eco, null, tint = EmeraldPrimary, modifier = Modifier.padding(7.dp).size(18.dp))
                 }
                 Column(Modifier.weight(1f)) {
-                    Text("Land & Crop Planning Guide", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    Text(stringResource(R.string.fl_crop_planner_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                     Text("Pick season, soil & water availability to plan your next crop", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
             }
@@ -507,7 +509,7 @@ fun IsroHeroBanner(fieldsCount: Int, totalAcres: Double, waterCounts: Map<String
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Filled.SatelliteAlt, null, tint = Color.White, modifier = Modifier.size(22.dp))
-                Text("ISRO, Borewell & Crop Planning", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
+                Text(stringResource(R.string.fl_isro_hero_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
             }
             Text(
                 "$fieldsCount mapped field(s) · ${"%.2f".format(totalAcres)} acres · Official NRSC Bhuvan, CGWB, VEDAS & MOSDAC tools",

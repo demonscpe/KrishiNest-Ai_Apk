@@ -30,7 +30,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -71,7 +70,6 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
         super.onCreate(savedInstanceState)
         NotificationChannels.ensureCreated(this)
         DeepLinkRouter.dispatchFromIntent(intent)
@@ -211,8 +209,8 @@ class MainActivity : FragmentActivity() {
                     ) {
                         composable(
                             route = "splash",
-                            enterTransition = { fadeIn(tween(150)) },
-                            exitTransition = { fadeOut(tween(300)) },
+                            enterTransition = { fadeIn(tween(80)) },
+                            exitTransition = { fadeOut(tween(180)) },
                         ) {
                             SplashScreen(
                                 resolveDestination = { vm.resolveStartDestination() },

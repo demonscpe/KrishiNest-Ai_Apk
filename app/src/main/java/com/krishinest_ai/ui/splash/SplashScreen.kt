@@ -1,12 +1,5 @@
 package com.krishinest_ai.ui.splash
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,134 +12,110 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.krishinest_ai.R
 import com.krishinest_ai.data.Dest
-import com.krishinest_ai.ui.components.KrishiNestLogo
-import com.krishinest_ai.ui.components.KrishiNestMark
-import com.krishinest_ai.ui.theme.EmeraldDeep
-import com.krishinest_ai.ui.theme.EmeraldPrimary
-import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import com.krishinest_ai.ui.components.SkeletonBox
+import com.krishinest_ai.ui.components.rememberSkeletonAlpha
 
+/**
+ * Clean, logo-free startup loading screen that immediately resolves the session
+ * and transitions directly to the next screen (Onboarding, Welcome, or Role Home).
+ */
 @Composable
 fun SplashScreen(
     resolveDestination: suspend () -> Dest,
     onDone: (Dest) -> Unit,
 ) {
-    val grow = remember { Animatable(0f) }
-    val scale = remember { Animatable(0.75f) }
-    val textAlpha = remember { Animatable(0f) }
-
     LaunchedEffect(Unit) {
-        launch { grow.animateTo(1f, tween(950, easing = FastOutSlowInEasing)) }
-        launch { scale.animateTo(1f, tween(750, easing = FastOutSlowInEasing)) }
-        launch {
-            delay(350)
-            textAlpha.animateTo(1f, tween(700))
-        }
-        val minDelay = async { delay(1_500) }
-        val dest = resolveDestination()
-        minDelay.await()
-        onDone(dest)
+        onDone(resolveDestination())
     }
+
+    val colors = MaterialTheme.colorScheme
+    val alpha = rememberSkeletonAlpha("startupLoader")
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(listOf(EmeraldPrimary, EmeraldDeep)),
-            ),
+            .background(colors.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
     ) {
+        // Subtle skeleton preview matching the app layout
         Column(
             modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .padding(horizontal = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            KrishiNestMark(
-                size = 132.dp,
-                forceWhite = true,
-                modifier = Modifier
-                    .scale(scale.value * (0.86f + 0.14f * grow.value))
-                    .alpha(grow.value),
-            )
-            Spacer(Modifier.height(22.dp))
-            KrishiNestLogo(
-                height = 64.dp,
-                onEmerald = true,
-                modifier = Modifier.alpha(textAlpha.value),
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.splash_tagline),
-                style = MaterialTheme.typography.bodyLarge,
-                color = Color.White.copy(alpha = 0.85f),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.alpha(textAlpha.value),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SkeletonBox(Modifier.width(120.dp).height(14.dp), alpha, RoundedCornerShape(6.dp))
+                    SkeletonBox(Modifier.width(180.dp).height(22.dp), alpha, RoundedCornerShape(8.dp))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SkeletonBox(Modifier.size(36.dp), alpha, CircleShape)
+                    SkeletonBox(Modifier.size(36.dp), alpha, CircleShape)
+                }
+            }
+
+            SkeletonBox(Modifier.fillMaxWidth().height(132.dp), alpha, RoundedCornerShape(20.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                SkeletonBox(Modifier.weight(1f).height(88.dp), alpha, RoundedCornerShape(16.dp))
+                SkeletonBox(Modifier.weight(1f).height(88.dp), alpha, RoundedCornerShape(16.dp))
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                SkeletonBox(Modifier.weight(1f).height(88.dp), alpha, RoundedCornerShape(16.dp))
+                SkeletonBox(Modifier.weight(1f).height(88.dp), alpha, RoundedCornerShape(16.dp))
+            }
+
+            SkeletonBox(Modifier.fillMaxWidth().height(96.dp), alpha, RoundedCornerShape(16.dp))
+            SkeletonBox(Modifier.fillMaxWidth().height(96.dp), alpha, RoundedCornerShape(16.dp))
         }
 
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(bottom = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+        // Clean centered loading indicator pill
+        Surface(
+            color = colors.surface.copy(alpha = 0.94f),
+            shape = RoundedCornerShape(18.dp),
+            shadowElevation = 6.dp,
+            modifier = Modifier.align(Alignment.Center),
         ) {
-            ThreeDotLoader()
-            Text(
-                text = stringResource(R.string.splash_footer),
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.72f),
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    color = colors.primary,
+                    strokeWidth = 2.5.dp,
+                )
+                Text(
+                    text = stringResource(R.string.processing_label),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurface,
+                )
+            }
         }
-    }
-}
-
-@Composable
-private fun ThreeDotLoader() {
-    val transition = rememberInfiniteTransition(label = "splashDots")
-    val dotPhase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 3f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "dotPhase",
-    )
-
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (i in 0..2) {
-            val active = dotPhase.toInt() % 3 == i
-            Box(
-                modifier = Modifier
-                    .size(if (active) 9.dp else 7.dp)
-                    .background(
-                        color = Color.White.copy(alpha = if (active) 1f else 0.38f),
-                        shape = CircleShape,
-                    ),
-            )
-        }
+        Spacer(Modifier.height(1.dp))
     }
 }
