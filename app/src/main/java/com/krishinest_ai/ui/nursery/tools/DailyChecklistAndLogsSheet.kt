@@ -489,7 +489,7 @@ private fun JournalThumbnail(
     val bitmap by produceState<Bitmap?>(initialValue = null, key1 = uriString) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                ImageDataUriHelper.uriToScaledBitmap(context, Uri.parse(uriString), maxSide = 480)
+                ImageDataUriHelper.uriToScaledBitmap(context, Uri.parse(uriString), maxSidePx = 480)
             }.getOrNull()
         }
     }

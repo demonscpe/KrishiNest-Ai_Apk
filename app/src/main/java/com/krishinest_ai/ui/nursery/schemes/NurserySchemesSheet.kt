@@ -206,7 +206,7 @@ fun NurserySchemesSheet(
                                                     fileName = "horticulture-scheme-readiness.pdf",
                                                     mimeType = "application/pdf",
                                                     bytes = res.data,
-                                                    chooserTitle = "Scheme Readiness Statement",
+                                                    title = "Scheme Readiness Statement",
                                                 )
                                                 statusMsg = "Readiness PDF ready to save or share."
                                             }
