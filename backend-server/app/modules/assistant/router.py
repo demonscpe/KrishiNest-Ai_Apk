@@ -301,7 +301,7 @@ async def chat(request: Request, payload: ChatInput, principal: Annotated[Princi
                farmer_repository: Annotated[FarmerRepository, Depends(get_farmer_repository)]):
     settings = get_settings()
     if not settings.openrouter_api_key:
-        raise AppError(503, "assistant_not_configured", "The assistant is not configured. Set OPENROUTER_API_KEY in the backend environment.")
+        raise AppError(503, "assistant_not_configured", "The AI assistant is not configured on this server.")
     is_farmer = principal.role == "farmer"
     context = farmer_context(farmer_repository, principal.uid) if is_farmer else nursery_context(repository, principal.uid, payload.message)
     if is_farmer:
@@ -364,7 +364,7 @@ async def prepare_action(request: Request, payload: ChatInput, principal: Annota
     """Prepare a validated proposal; this endpoint never writes nursery records."""
     settings = get_settings()
     if not settings.openrouter_api_key:
-        raise AppError(503, "assistant_not_configured", "Set OPENROUTER_API_KEY in the backend environment.")
+        raise AppError(503, "assistant_not_configured", "The AI assistant is not configured on this server.")
     space_records = [s for s in repository.list_records(principal.uid, "nursery_sheds") if not s.get("is_sample")][:100]
     batch_records = [b for b in repository.list_records(principal.uid, "nursery_batches") if not b.get("is_sample")][:100]
     seed_records = [s for s in repository.list_records(principal.uid, "nursery_seed_lots") if not s.get("is_sample")][:100]

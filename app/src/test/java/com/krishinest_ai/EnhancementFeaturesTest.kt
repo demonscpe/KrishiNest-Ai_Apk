@@ -94,4 +94,39 @@ class EnhancementFeaturesTest {
         assertTrue(msg.contains("Green Valley Nursery"))
         assertTrue(msg.contains("https://krishinest.ai/nurseries/pub-123"))
     }
+
+    @Test
+    fun applySeasonalDemandAdjustment_scalesCropDemandGapsAndHorizon() {
+        val base = NurseryBackendService.DemandForecastReport(
+            weeklyForecast = listOf(
+                NurseryBackendService.WeeklyForecastPoint("2026-W52", "2026-12-21", 1000, 800, 1200),
+            ),
+            entries = listOf(
+                NurseryBackendService.DemandForecastEntry("Chilli", 1000, 400, 600, "high", 7, 35, "2026-12-20"),
+                NurseryBackendService.DemandForecastEntry("Cabbage", 1000, 900, 100, "medium", 2, 28, "2026-12-24"),
+            ),
+        )
+
+        val all = NurseryBackendService.applySeasonalDemandAdjustment(base, "All")
+        assertEquals(1000, all.entries.first { it.crop == "Chilli" }.forecastedDemand)
+        assertEquals(1000, all.weeklyForecast.first().expectedPlants)
+
+        val kharif = NurseryBackendService.applySeasonalDemandAdjustment(base, "Kharif")
+        val kharifChilli = kharif.entries.first { it.crop == "Chilli" }
+        val kharifCabbage = kharif.entries.first { it.crop == "Cabbage" }
+        assertEquals(1220, kharifChilli.forecastedDemand)
+        assertEquals(820, kharifChilli.gap)
+        assertEquals((820 + 97) / 98, kharifChilli.recommendedTrays98Cell)
+        assertEquals(850, kharifCabbage.forecastedDemand)
+        assertEquals(0, kharifCabbage.gap)
+        assertEquals(1150, kharif.weeklyForecast.first().expectedPlants)
+
+        val rabi = NurseryBackendService.applySeasonalDemandAdjustment(base, "Rabi")
+        assertEquals(1250, rabi.entries.first { it.crop == "Cabbage" }.forecastedDemand)
+        assertEquals(1100, rabi.weeklyForecast.first().expectedPlants)
+
+        val zaid = NurseryBackendService.applySeasonalDemandAdjustment(base, "Zaid")
+        assertEquals(750, zaid.entries.first { it.crop == "Cabbage" }.forecastedDemand)
+        assertEquals(950, zaid.weeklyForecast.first().expectedPlants)
+    }
 }

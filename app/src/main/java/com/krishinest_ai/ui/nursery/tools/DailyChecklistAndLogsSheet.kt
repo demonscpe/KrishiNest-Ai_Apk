@@ -1,11 +1,15 @@
 package com.krishinest_ai.ui.nursery.tools
 
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Science
@@ -42,13 +47,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.krishinest_ai.data.NurseryBatch
 import com.krishinest_ai.data.local.KrishiNestSqliteDb
@@ -56,6 +66,10 @@ import com.krishinest_ai.notifications.NotificationChannels
 import com.krishinest_ai.ui.components.AppTextField
 import com.krishinest_ai.ui.theme.AccentGreen
 import com.krishinest_ai.ui.theme.EmeraldPrimary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.time.LocalDate
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -360,6 +374,18 @@ fun DailyChecklistAndLogsSheet(
                     val visualPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { recordJournalUri(it) }
                     val contentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { recordJournalUri(it) }
                     val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { recordJournalUri(it) }
+                    val cameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp: Bitmap? ->
+                        if (bmp == null || batchId.isBlank()) return@rememberLauncherForActivityResult
+                        val outFile = File(context.filesDir, "journal_${System.currentTimeMillis()}.jpg")
+                        val saved = runCatching {
+                            FileOutputStream(outFile).use { fos ->
+                                bmp.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+                            }
+                        }.isSuccess
+                        if (saved) {
+                            recordJournalUri(Uri.fromFile(outFile))
+                        }
+                    }
 
                     if (realBatches.isEmpty()) {
                         Text("Create a batch first to record dated growth photos.", color = colors.onSurfaceVariant)
@@ -377,32 +403,44 @@ fun DailyChecklistAndLogsSheet(
                             }
                         }
                         AppTextField(value = caption, onValueChange = { caption = it }, label = "Checkpoint note (e.g. Day 14 true-leaf emergence)")
-                        Button(
-                            onClick = {
-                                ImageDataUriHelper.launchResilientImagePicker(
-                                    visualMediaLauncher = visualPicker,
-                                    getContentLauncher = contentPicker,
-                                    openDocumentLauncher = docPicker,
-                                )
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(Icons.Filled.AddAPhoto, null, Modifier.size(18.dp))
-                            Text("  Add Dated Journal Photo")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Button(
+                                onClick = {
+                                    ImageDataUriHelper.launchResilientImagePicker(
+                                        visualMediaLauncher = visualPicker,
+                                        getContentLauncher = contentPicker,
+                                        openDocumentLauncher = docPicker,
+                                        cameraLauncher = cameraPicker,
+                                    )
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Filled.AddAPhoto, null, Modifier.size(18.dp))
+                                Text("  Gallery")
+                            }
+                            OutlinedButton(
+                                onClick = { runCatching { cameraPicker.launch(null) } },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp))
+                                Text("  Camera")
+                            }
                         }
 
                         if (entries.size >= 2) {
                             val newest = entries.first()
                             val oldest = entries.last()
                             Surface(color = colors.primaryContainer, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("Side-by-Side Date Comparison", fontWeight = FontWeight.Bold)
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                        Column(Modifier.weight(1f)) {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            JournalThumbnail(oldest.imageUri, width = 120.dp, height = 90.dp, modifier = Modifier.fillMaxWidth())
                                             Text("Start · ${oldest.dateIso}", style = MaterialTheme.typography.labelMedium, color = EmeraldPrimary)
                                             Text("${oldest.stage}: ${oldest.caption}", style = MaterialTheme.typography.bodySmall)
                                         }
-                                        Column(Modifier.weight(1f)) {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            JournalThumbnail(newest.imageUri, width = 120.dp, height = 90.dp, modifier = Modifier.fillMaxWidth())
                                             Text("Latest · ${newest.dateIso}", style = MaterialTheme.typography.labelMedium, color = EmeraldPrimary)
                                             Text("${newest.stage}: ${newest.caption}", style = MaterialTheme.typography.bodySmall)
                                         }
@@ -418,9 +456,16 @@ fun DailyChecklistAndLogsSheet(
                                 border = BorderStroke(1.dp, colors.outlineVariant),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Column(Modifier.padding(12.dp)) {
-                                    Text("${e.dateIso} · Stage: ${e.stage.uppercase()}", fontWeight = FontWeight.Bold)
-                                    Text(e.caption, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                Row(
+                                    Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    JournalThumbnail(e.imageUri, width = 64.dp, height = 64.dp)
+                                    Column(Modifier.weight(1f)) {
+                                        Text("${e.dateIso} · Stage: ${e.stage.uppercase()}", fontWeight = FontWeight.Bold)
+                                        Text(e.caption, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                    }
                                 }
                             }
                         }
@@ -428,6 +473,46 @@ fun DailyChecklistAndLogsSheet(
                 }
             }
             Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun JournalThumbnail(
+    uriString: String,
+    width: Dp,
+    height: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = uriString) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                ImageDataUriHelper.uriToScaledBitmap(context, Uri.parse(uriString), maxSide = 480)
+            }.getOrNull()
+        }
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap!!.asImageBitmap(),
+            contentDescription = "Batch journal photo",
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .height(height)
+                .then(if (modifier == Modifier) Modifier.size(width, height) else Modifier)
+                .clip(RoundedCornerShape(10.dp)),
+        )
+    } else {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+                .height(height)
+                .then(if (modifier == Modifier) Modifier.size(width, height) else Modifier)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.surfaceVariant),
+        ) {
+            Icon(Icons.Filled.CameraAlt, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
         }
     }
 }

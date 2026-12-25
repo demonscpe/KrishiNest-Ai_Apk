@@ -366,27 +366,51 @@ fun PlantScanSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DemandForecastSheet(
-    onFetch: suspend () -> ApiResult<List<NurseryBackendService.DemandForecastEntry>>,
+    onFetchReport: (suspend () -> ApiResult<NurseryBackendService.DemandForecastReport>)? = null,
+    onFetch: (suspend () -> ApiResult<List<NurseryBackendService.DemandForecastEntry>>)? = null,
+    onSowCrop: ((crop: String, suggestedPlants: Int) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val colors = MaterialTheme.colorScheme
     var loading by remember { mutableStateOf(true) }
-    var entries by remember { mutableStateOf<List<NurseryBackendService.DemandForecastEntry>>(emptyList()) }
+    var rawReport by remember { mutableStateOf<NurseryBackendService.DemandForecastReport?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var selectedSeason by remember { mutableStateOf("All") }
 
     LaunchedEffect(Unit) {
         loading = true
-        when (val res = onFetch()) {
-            is ApiResult.Success -> entries = res.data
-            is ApiResult.Error -> error = res.message
+        when {
+            onFetchReport != null -> {
+                when (val res = onFetchReport()) {
+                    is ApiResult.Success -> rawReport = res.data
+                    is ApiResult.Error -> error = res.message
+                }
+            }
+            onFetch != null -> {
+                when (val res = onFetch()) {
+                    is ApiResult.Success -> rawReport = NurseryBackendService.DemandForecastReport(entries = res.data)
+                    is ApiResult.Error -> error = res.message
+                }
+            }
+            else -> error = "Demand forecast service unavailable."
         }
         loading = false
     }
 
+    val report = remember(rawReport, selectedSeason) {
+        rawReport?.let { NurseryBackendService.applySeasonalDemandAdjustment(it, selectedSeason) }
+    }
+    val entries = report?.entries.orEmpty()
+
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Text("Horticulture Demand Forecast", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("All", "Kharif", "Rabi", "Zaid").forEach { s ->
@@ -399,23 +423,83 @@ fun DemandForecastSheet(
                 Text(error.orEmpty(), color = colors.error)
             } else if (entries.isEmpty()) {
                 Text("Record batches and orders to generate crop demand projections.", color = colors.onSurfaceVariant)
-            } else {
-                LazyColumn(modifier = Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(entries) { e ->
-                        val suggestedTrays = if (e.recommendedTrays98Cell > 0) e.recommendedTrays98Cell else ((e.gap.coerceAtLeast(0) + 97) / 98)
-                        Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
-                            Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(e.crop, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                    Text("4-wk demand: ${e.forecastedDemand} · Active stock: ${e.activeSupply}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                                    if (suggestedTrays > 0) {
-                                        val sowBySuffix = if (e.targetSowBy.isNotBlank()) " by ${e.targetSowBy}" else " ahead of peak window"
-                                        Text(
-                                            text = "Recommendation ($selectedSeason): sow $suggestedTrays trays (98-cell)$sowBySuffix",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = EmeraldPrimary,
+            } else if (report != null) {
+                val totalDemand = entries.sumOf { it.forecastedDemand }
+                val totalSupply = entries.sumOf { it.activeSupply }
+                val totalTrays = entries.sumOf {
+                    if (it.recommendedTrays98Cell > 0) it.recommendedTrays98Cell else ((it.gap.coerceAtLeast(0) + 97) / 98)
+                }
+                val confidenceText = when {
+                    report.mapePct != null -> "MAPE ${"%.1f".format(report.mapePct)}%"
+                    report.weeksOfHistory > 0 -> "${report.weeksOfHistory}w history"
+                    else -> "Baseline + Regional"
+                }
+
+                // 2x2 Summary KPI grid
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    DemandKpiBox("4-Wk Demand", "$totalDemand", "$selectedSeason window", Modifier.weight(1f))
+                    DemandKpiBox("Active Stock", "$totalSupply", "Ready + growing", Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    DemandKpiBox("Trays to Sow", "$totalTrays", "98-cell pro-trays", Modifier.weight(1f))
+                    DemandKpiBox("Confidence", confidenceText, report.modelVersion, Modifier.weight(1f))
+                }
+
+                // 4-Week Demand Horizon Band Card
+                if (report.weeklyForecast.isNotEmpty()) {
+                    val maxPeak = report.weeklyForecast.maxOf { it.upperBound }.coerceAtLeast(1)
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant.copy(alpha = 0.7f)),
+                        border = BorderStroke(1.dp, colors.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("4-Week Demand Horizon ($selectedSeason)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                            report.weeklyForecast.forEach { pt ->
+                                val barFrac = (pt.expectedPlants.toFloat() / maxPeak.toFloat()).coerceIn(0.05f, 1f)
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("${pt.week} (${pt.weekStart})", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                        Text("${pt.expectedPlants} plants (${pt.lowerBound}–${pt.upperBound})", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(7.dp)
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(colors.outlineVariant.copy(alpha = 0.45f)),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(barFrac)
+                                                .height(7.dp)
+                                                .clip(RoundedCornerShape(99.dp))
+                                                .background(EmeraldPrimary),
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text("Crop Sowing Plan", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                entries.forEach { e ->
+                    val suggestedTrays = if (e.recommendedTrays98Cell > 0) e.recommendedTrays98Cell else ((e.gap.coerceAtLeast(0) + 97) / 98)
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = colors.surface),
+                        border = BorderStroke(1.dp, colors.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(e.crop, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                    Text("4-wk demand: ${e.forecastedDemand} · Active stock: ${e.activeSupply}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                    val sowLabel = if (e.targetSowBy.isNotBlank()) "Sow by ${e.targetSowBy}" else "Ahead of peak window"
+                                    Text("Cycle: ~${e.leadDays}d · $sowLabel", style = MaterialTheme.typography.labelSmall, color = EmeraldPrimary)
                                 }
                                 Surface(color = if (e.gap > 0) Sun.copy(alpha = 0.2f) else AccentGreen.copy(alpha = 0.16f), shape = RoundedCornerShape(8.dp)) {
                                     Text(
@@ -425,11 +509,46 @@ fun DemandForecastSheet(
                                     )
                                 }
                             }
+                            if (e.gap > 0 && onSowCrop != null) {
+                                OutlinedButton(
+                                    onClick = { onSowCrop(e.crop, maxOf(e.gap, suggestedTrays * 98)) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                                ) {
+                                    Text("+ Sow $suggestedTrays Trays (98-cell) for ${e.crop}", fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
                     }
                 }
+
+                if (report.disclaimer.isNotBlank()) {
+                    Text(report.disclaimer, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                }
             }
             Spacer(Modifier.height(14.dp))
+        }
+    }
+}
+
+@Composable
+private fun DemandKpiBox(
+    label: String,
+    value: String,
+    hint: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
+        border = BorderStroke(1.dp, colors.outlineVariant),
+        modifier = modifier,
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary)
+            Text(hint, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         }
     }
 }
@@ -620,16 +739,28 @@ fun IrrigationPlannerSheet(
                     }
                 }
 
-                AppTextField(value = lineName, onValueChange = { lineName = it }, label = "New drip line name (e.g., Drip Bed A)")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppTextField(value = emitters, onValueChange = { emitters = it.filter(Char::isDigit) }, label = "Emitters", keyboardType = KeyboardType.Number, modifier = Modifier.weight(1f))
-                    AppTextField(value = flowLph, onValueChange = { flowLph = it }, label = "Flow (L/h)", keyboardType = KeyboardType.Decimal, modifier = Modifier.weight(1f))
-                    AppTextField(value = minutes, onValueChange = { minutes = it.filter(Char::isDigit) }, label = "Minutes", keyboardType = KeyboardType.Number, modifier = Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppTextField(value = cycles, onValueChange = { cycles = it.filter(Char::isDigit) }, label = "Cycles/day", keyboardType = KeyboardType.Number, modifier = Modifier.weight(1f))
-                    AppTextField(value = startTime, onValueChange = { startTime = it }, label = "Start HH:MM", modifier = Modifier.weight(1f))
-                    AppTextField(value = intervalMin, onValueChange = { intervalMin = it.filter(Char::isDigit) }, label = "Gap (min)", keyboardType = KeyboardType.Number, modifier = Modifier.weight(1f))
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = colors.surface),
+                    border = BorderStroke(1.dp, colors.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Add New Drip Line", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                        AppTextField(value = lineName, onValueChange = { lineName = it }, label = "Drip line name (e.g., Drip Bed A)")
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            AppTextField(value = emitters, onValueChange = { emitters = it.filter(Char::isDigit) }, label = "Emitters", keyboardType = KeyboardType.Number, modifier = Modifier.weight(1f))
+                            AppTextField(value = flowLph, onValueChange = { flowLph = it }, label = "Flow (L/h)", keyboardType = KeyboardType.Decimal, modifier = Modifier.weight(1f))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            AppTextField(value = minutes, onValueChange = { minutes = it.filter(Char::isDigit) }, label = "Minutes / cycle", keyboardType = KeyboardType.Number, modifier = Modifier.weight(1f))
+                            AppTextField(value = cycles, onValueChange = { cycles = it.filter(Char::isDigit) }, label = "Cycles / day", keyboardType = KeyboardType.Number, modifier = Modifier.weight(1f))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            AppTextField(value = startTime, onValueChange = { startTime = it }, label = "Start HH:MM", modifier = Modifier.weight(1f))
+                            AppTextField(value = intervalMin, onValueChange = { intervalMin = it.filter(Char::isDigit) }, label = "Gap (min)", keyboardType = KeyboardType.Number, modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
                 statusMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.primary) }
                 PrimaryButton(

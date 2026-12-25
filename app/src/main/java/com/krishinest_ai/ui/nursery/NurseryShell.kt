@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
@@ -378,6 +379,8 @@ fun NurseryShell(
     }
 
     var showAddBatchSheet by remember { mutableStateOf(false) }
+    var prefillBatchCrop by remember { mutableStateOf("") }
+    var prefillBatchCount by remember { mutableStateOf<Int?>(null) }
     var showAddShedSheet by remember { mutableStateOf(false) }
     var showAddSeedSheet by remember { mutableStateOf(false) }
     var showAlertsSheet by remember { mutableStateOf(false) }
@@ -862,7 +865,13 @@ fun NurseryShell(
     if (showAddBatchSheet) {
         AddBatchSheet(
             sheds = state.sheds,
-            onDismiss = { showAddBatchSheet = false },
+            initialCrop = prefillBatchCrop,
+            initialPlantCount = prefillBatchCount,
+            onDismiss = {
+                prefillBatchCrop = ""
+                prefillBatchCount = null
+                showAddBatchSheet = false
+            },
             onAddSpace = {
                 showAddBatchSheet = false
                 showAddShedSheet = true
@@ -877,7 +886,11 @@ fun NurseryShell(
                     stage = stage,
                     shedId = shedId,
                     section = section,
-                    onDone = { showAddBatchSheet = false },
+                    onDone = {
+                        prefillBatchCrop = ""
+                        prefillBatchCount = null
+                        showAddBatchSheet = false
+                    },
                 )
             },
         )
@@ -943,6 +956,7 @@ fun NurseryShell(
                 showSeedsSheet = false
                 showAddSeedSheet = true
             },
+            onUpdateSeedQty = { lot, qty -> nurseryVm.updateSeedLotQuantity(lot, qty) },
             onDeleteSeed = { lot -> nurseryVm.deleteSeedLot(lot.id, lot.revision) },
         )
     }
@@ -951,6 +965,11 @@ fun NurseryShell(
         NurserySchemesSheet(
             evaluation = schemeEvaluation,
             initialSchemeId = selectedSchemeId,
+            isOnline = state.isOnline,
+            onRefreshEvaluation = nurseryVm::refreshSchemeEvaluation,
+            onDownloadReadinessPdf = nurseryVm::downloadSchemeReadinessPdf,
+            onLoadApplications = nurseryVm::loadSchemeApplications,
+            onTrackApplication = nurseryVm::createSchemeApplication,
             onDismiss = {
                 showSchemesSheet = false
                 selectedSchemeId = null
@@ -963,6 +982,7 @@ fun NurseryShell(
             language = sessionState.language,
             isOnline = state.isOnline,
             onAskFull = nurseryVm::askAssistantFull,
+            onSynthesizeSpeech = nurseryVm::synthesizeAssistantSpeech,
             onDismiss = { showRagChatOnly = false },
         )
     }
@@ -971,10 +991,18 @@ fun NurseryShell(
         AssistantToolSheet(
             language = sessionState.language,
             isOnline = state.isOnline,
+            state = state,
+            defaultContact = fullProfile?.phoneNumber ?: sessionState.profile?.phoneNumber.orEmpty(),
             onAskFull = nurseryVm::askAssistantFull,
             onPrepareAction = nurseryVm::prepareAssistantAction,
             onExecuteAction = nurseryVm::executePreparedAssistantAction,
             onSynthesizeSpeech = nurseryVm::synthesizeAssistantSpeech,
+            onQuickAddSpace = { showAddShedSheet = true },
+            onQuickAddBatch = { showAddBatchSheet = true },
+            onQuickAddSeed = { showAddSeedSheet = true },
+            onQuickStockUpdate = { showStockUpdateSheet = true },
+            onQuickManualOrder = { showManualOrdersSheet = true },
+            onQuickLogIssue = { showIssuesSheet = true },
             onDismiss = { showAssistantSheet = false },
         )
     }
@@ -1011,10 +1039,20 @@ fun NurseryShell(
     }
 
     if (showWeatherSheet) {
+        val locLabel = listOfNotNull(
+            fullProfile?.villageTown?.takeIf { it.isNotBlank() },
+            fullProfile?.district?.takeIf { it.isNotBlank() },
+            fullProfile?.state?.takeIf { it.isNotBlank() },
+        ).joinToString(", ")
         WeatherDetailSheet(
             weather = state.weather,
             latitude = state.latitude,
             longitude = state.longitude,
+            locationLabel = locLabel,
+            isOnline = state.isOnline,
+            onFetchDetailed = nurseryVm::fetchDetailedWeather,
+            onSearchPlaces = nurseryVm::searchPlaces,
+            onOpenProfileLocation = { showEditProfileDialog = true },
             onDismiss = { showWeatherSheet = false },
         )
     }
@@ -1065,7 +1103,13 @@ fun NurseryShell(
 
     if (showDemandForecastSheet) {
         DemandForecastSheet(
-            onFetch = nurseryVm::fetchDemandForecast,
+            onFetchReport = nurseryVm::fetchDemandForecastReport,
+            onSowCrop = { crop, suggestedPlants ->
+                showDemandForecastSheet = false
+                prefillBatchCrop = crop
+                prefillBatchCount = suggestedPlants
+                showAddBatchSheet = true
+            },
             onDismiss = { showDemandForecastSheet = false },
         )
     }
@@ -1172,6 +1216,26 @@ fun NurseryShell(
                     onConflict409 = { nurseryVm.refresh(silent = false) },
                     onDone = {},
                 )
+            },
+            onSaveSoilTestFromOcr = { ph, ec, oc, n, p, k ->
+                nurseryVm.saveSoilTest(
+                    sampleKind = "nursery_media",
+                    mediaType = "cocopeat",
+                    label = "OCR Lab Report (${LocalDate.now()})",
+                    shedId = state.sheds.firstOrNull { !it.isSample }?.id,
+                    labName = "Scanned Lab Report",
+                    ph = ph,
+                    ecDsM = ec,
+                    organicCarbonPct = oc,
+                    nitrogenKgHa = n,
+                    phosphorusKgHa = p,
+                    potassiumKgHa = k,
+                    porosityPct = null,
+                    notes = "Imported via Offline Lab OCR",
+                )
+            },
+            onLogApprovedPlanStep = { step ->
+                nurseryVm.createIssue(title = "Plan: ${step.take(120)}", owner = state.ownerName.ifBlank { "Owner" }) {}
             },
             onDismiss = { showSmartFieldAiSheet = false },
         )
@@ -1283,6 +1347,8 @@ fun NurseryShell(
 @Composable
 private fun AddBatchSheet(
     sheds: List<NurseryShed>,
+    initialCrop: String = "",
+    initialPlantCount: Int? = null,
     onDismiss: () -> Unit,
     onAddSpace: () -> Unit,
     onSubmit: (
@@ -1297,11 +1363,13 @@ private fun AddBatchSheet(
     ) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var crop by remember { mutableStateOf("") }
+    var crop by remember(initialCrop) { mutableStateOf(initialCrop) }
     var variety by remember { mutableStateOf("") }
     var sowingDate by remember { mutableStateOf(LocalDate.now().toString()) }
-    var seedQty by remember { mutableStateOf("500") }
-    var plantCount by remember { mutableStateOf("450") }
+    val initPlants = initialPlantCount?.coerceAtLeast(1) ?: 450
+    val initSeeds = initialPlantCount?.let { (it * 1.12).toInt().coerceAtLeast(it) } ?: 500
+    var seedQty by remember(initialPlantCount) { mutableStateOf(initSeeds.toString()) }
+    var plantCount by remember(initialPlantCount) { mutableStateOf(initPlants.toString()) }
     var stage by remember { mutableStateOf("sown") }
     var selectedShedId by remember { mutableStateOf(sheds.firstOrNull()?.id.orEmpty()) }
     var section by remember { mutableStateOf(sheds.firstOrNull()?.sections?.firstOrNull().orEmpty()) }
@@ -1586,11 +1654,13 @@ private fun SeedsListSheet(
     isOnline: Boolean = true,
     onDismiss: () -> Unit,
     onAddSeed: () -> Unit,
+    onUpdateSeedQty: (SeedLot, Double) -> Unit = { _, _ -> },
     onDeleteSeed: (SeedLot) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val today = remember { LocalDate.now() }
     var pendingDelete by remember { mutableStateOf<SeedLot?>(null) }
+    var editingQtyLot by remember { mutableStateOf<SeedLot?>(null) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -1681,6 +1751,13 @@ private fun SeedsListSheet(
                                 }
                                 IconButton(
                                     enabled = isOnline,
+                                    onClick = { editingQtyLot = lot },
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(Icons.Filled.Edit, contentDescription = "Update seed quantity", tint = colors.primary, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    enabled = isOnline,
                                     onClick = { pendingDelete = lot },
                                     modifier = Modifier.size(34.dp),
                                 ) {
@@ -1695,6 +1772,44 @@ private fun SeedsListSheet(
 
             Spacer(Modifier.height(12.dp))
         }
+    }
+
+    editingQtyLot?.let { lot ->
+        var qtyInput by remember(lot.id) {
+            mutableStateOf(if (lot.unit == "seeds") lot.quantity.toInt().toString() else lot.quantity.toString())
+        }
+        var qtyErr by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { editingQtyLot = null },
+            title = { Text("Update Seed Stock") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${lot.crop}${if (lot.variety.isNotBlank()) " · ${lot.variety}" else ""}", style = MaterialTheme.typography.bodySmall)
+                    AppTextField(
+                        value = qtyInput,
+                        onValueChange = { qtyInput = it; qtyErr = null },
+                        label = "New quantity (${lot.unit})",
+                        keyboardType = if (lot.unit == "seeds") KeyboardType.Number else KeyboardType.Decimal,
+                    )
+                    qtyErr?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = colors.error) }
+                }
+            },
+            dismissButton = { TextButton(onClick = { editingQtyLot = null }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val parsed = qtyInput.trim().toDoubleOrNull()
+                        if (parsed == null || parsed < 0.0) {
+                            qtyErr = "Enter a valid non-negative quantity."
+                            return@TextButton
+                        }
+                        val target = lot
+                        editingQtyLot = null
+                        onUpdateSeedQty(target, parsed)
+                    },
+                ) { Text("Update", fontWeight = FontWeight.Bold) }
+            },
+        )
     }
 
     pendingDelete?.let { lot ->

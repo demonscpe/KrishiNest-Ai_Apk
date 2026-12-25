@@ -173,6 +173,8 @@ fun SmartFieldIntelligenceSheet(
     state: NurseryHomeState,
     onRunCloudScan: suspend (String, String) -> ApiResult<NurseryBackendService.PlantScanSummary>,
     onApplyTrayCountToBatch: (batchId: String, newCount: Int) -> Unit,
+    onSaveSoilTestFromOcr: (suspend (ph: Double, ec: Double?, oc: Double?, n: Double, p: Double, k: Double) -> ApiResult<*>)? = null,
+    onLogApprovedPlanStep: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -309,11 +311,45 @@ fun SmartFieldIntelligenceSheet(
                         AppTextField(value = ec, onValueChange = { ec = it }, label = "EC dS/m (editable)", keyboardType = KeyboardType.Decimal, modifier = Modifier.weight(1f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AppTextField(value = n, onValueChange = { n = it }, label = "N", keyboardType = KeyboardType.Decimal, modifier = Modifier.weight(1f))
-                        AppTextField(value = p, onValueChange = { p = it }, label = "P", keyboardType = KeyboardType.Decimal, modifier = Modifier.weight(1f))
-                        AppTextField(value = k, onValueChange = { k = it }, label = "K", keyboardType = KeyboardType.Decimal, modifier = Modifier.weight(1f))
+                        AppTextField(value = n, onValueChange = { n = it }, label = "Nitrogen (N)", keyboardType = KeyboardType.Decimal, modifier = Modifier.weight(1f))
+                        AppTextField(value = p, onValueChange = { p = it }, label = "Phosphorus (P)", keyboardType = KeyboardType.Decimal, modifier = Modifier.weight(1f))
                     }
-                    AppTextField(value = oc, onValueChange = { oc = it }, label = "Organic Carbon %", keyboardType = KeyboardType.Decimal)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppTextField(value = k, onValueChange = { k = it }, label = "Potassium (K)", keyboardType = KeyboardType.Decimal, modifier = Modifier.weight(1f))
+                        AppTextField(value = oc, onValueChange = { oc = it }, label = "Organic Carbon %", keyboardType = KeyboardType.Decimal, modifier = Modifier.weight(1f))
+                    }
+                    if (onSaveSoilTestFromOcr != null) {
+                        var ocrSaveBusy by remember { mutableStateOf(false) }
+                        var ocrSaveMsg by remember { mutableStateOf<String?>(null) }
+                        OutlinedButton(
+                            enabled = state.isOnline && !ocrSaveBusy && (ph.toDoubleOrNull() != null),
+                            onClick = {
+                                val phVal = ph.toDoubleOrNull() ?: return@OutlinedButton
+                                scope.launch {
+                                    ocrSaveBusy = true
+                                    ocrSaveMsg = null
+                                    when (
+                                        val res = onSaveSoilTestFromOcr(
+                                            phVal,
+                                            ec.toDoubleOrNull(),
+                                            oc.toDoubleOrNull(),
+                                            n.toDoubleOrNull() ?: 0.0,
+                                            p.toDoubleOrNull() ?: 0.0,
+                                            k.toDoubleOrNull() ?: 0.0,
+                                        )
+                                    ) {
+                                        is ApiResult.Success -> ocrSaveMsg = "Saved verified lab report to Soil Ledger!"
+                                        is ApiResult.Error -> ocrSaveMsg = res.message
+                                    }
+                                    ocrSaveBusy = false
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(if (ocrSaveBusy) "Saving…" else "Save Verified Report to Soil Ledger")
+                        }
+                        ocrSaveMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = EmeraldPrimary) }
+                    }
                 }
 
                 2 -> {
@@ -419,17 +455,45 @@ fun SmartFieldIntelligenceSheet(
                         }
                     }
 
-                    val proposedSteps = remember {
-                        listOf(
-                            "Reserve 12 trays (98-cell) in Polyhouse 1 for next week's Tomato demand",
-                            "Verify Arka Rakshak seed packet stock before sowing",
-                            "Schedule morning 07:00 & 16:00 drip irrigation cycles",
-                        )
+                    val proposedSteps = remember(state.sheds, state.batches, state.seeds, state.allOrders, state.weather) {
+                        val liveSheds = state.sheds.filter { !it.isSample }
+                        val liveBatches = state.batches.filter { !it.isSample && it.status == "active" }
+                        val lowSeeds = state.seeds.filter { it.isLowStock || it.quantity <= 0.0 }
+                        val pendingOrders = state.allOrders.filter { it.status == "requested" }
+                        val firstReadyUnlisted = liveBatches.firstOrNull { b ->
+                            b.growthStage == "ready" && state.listings.none { it.batchId == b.id && it.published }
+                        }
+                        buildList {
+                            if (pendingOrders.isNotEmpty()) {
+                                add("Review and confirm ${pendingOrders.size} pending marketplace order(s) today.")
+                            }
+                            if (firstReadyUnlisted != null) {
+                                add("Publish ${firstReadyUnlisted.crop} (${firstReadyUnlisted.plantCount} ready plants) to Marketplace.")
+                            }
+                            if (lowSeeds.isNotEmpty()) {
+                                add("Restock low seed lot: ${lowSeeds.first().crop} (${lowSeeds.first().quantity} ${lowSeeds.first().unit} left).")
+                            }
+                            val firstShed = liveSheds.firstOrNull()
+                            if (firstShed != null) {
+                                val freeSpace = (firstShed.capacity - firstShed.occupied).coerceAtLeast(0)
+                                add("Plan next tray sowing in ${firstShed.name} ($freeSpace plant slots available).")
+                            }
+                            if (rain >= 55) {
+                                add("Adjust drip schedule to 1 light morning cycle due to $rain% rain probability.")
+                            } else {
+                                add("Schedule 07:00 & 16:00 drip irrigation cycles across active benches.")
+                            }
+                            if (size < 2) {
+                                add("Run daily germination & moisture check on active pro-trays.")
+                            }
+                        }
                     }
-                    val approved = remember { mutableStateListOf(true, true, true) }
-                    var planStatus by remember { mutableStateOf("PROPOSED — Awaiting Owner Approval") }
+                    val approved = remember(proposedSteps) {
+                        mutableStateListOf<Boolean>().apply { repeat(proposedSteps.size) { add(true) } }
+                    }
+                    var planStatus by remember(proposedSteps) { mutableStateOf("PROPOSED — Awaiting Owner Approval") }
 
-                    Text("Multi-Step AI Operational Plan (Human Approval Required)", fontWeight = FontWeight.Bold)
+                    Text("Multi-Step AI Operational Plan (Live Nursery Data)", fontWeight = FontWeight.Bold)
                     proposedSteps.forEachIndexed { idx, step ->
                         Card(
                             shape = RoundedCornerShape(12.dp),
@@ -447,8 +511,9 @@ fun SmartFieldIntelligenceSheet(
                     Button(
                         enabled = approved.any { it },
                         onClick = {
-                            val count = approved.count { it }
-                            planStatus = "APPROVED & LOGGED ($count / ${proposedSteps.size} steps confirmed by owner)"
+                            val selected = proposedSteps.filterIndexed { i, _ -> approved.getOrNull(i) == true }
+                            selected.forEach { onLogApprovedPlanStep?.invoke(it) }
+                            planStatus = "APPROVED & LOGGED (${selected.size} / ${proposedSteps.size} steps confirmed by owner)"
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Approve Selected Plan Steps") }

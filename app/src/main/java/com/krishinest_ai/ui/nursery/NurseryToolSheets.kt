@@ -1,12 +1,18 @@
 package com.krishinest_ai.ui.nursery
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Bundle
+import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -37,18 +43,23 @@ import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Umbrella
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -81,6 +92,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import java.io.File
+import java.time.LocalDate
 import java.util.Locale
 import java.util.UUID
 import androidx.compose.ui.Alignment
@@ -90,9 +102,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.krishinest_ai.backend.NurseryBackendService
 import com.krishinest_ai.data.ApiResult
 import com.krishinest_ai.data.NurseryBatch
+import com.krishinest_ai.data.NurseryHomeState
 import com.krishinest_ai.data.NurseryIssue
 import com.krishinest_ai.data.QualityAssessmentItem
 import com.krishinest_ai.data.WeatherSummary
@@ -100,6 +114,7 @@ import com.krishinest_ai.ui.components.AppTextField
 import com.krishinest_ai.ui.components.PrimaryButton
 import com.krishinest_ai.ui.nursery.tools.ImageDataUriHelper
 import com.krishinest_ai.ui.theme.AccentGreen
+import com.krishinest_ai.ui.theme.EmeraldPrimary
 import com.krishinest_ai.ui.theme.Sun
 import com.krishinest_ai.ui.session.toAssistantLanguage
 import kotlinx.coroutines.launch
@@ -124,10 +139,18 @@ private data class AssistantChatBubble(
 fun AssistantToolSheet(
     language: String,
     isOnline: Boolean,
+    state: NurseryHomeState = NurseryHomeState(),
+    defaultContact: String = "",
     onAskFull: suspend (String, String, List<NurseryBackendService.AssistantTurn>) -> ApiResult<NurseryBackendService.AssistantReplyData>,
     onPrepareAction: suspend (String, String, List<NurseryBackendService.AssistantTurn>) -> ApiResult<NurseryBackendService.PreparedAssistantAction>,
     onExecuteAction: suspend (actionType: String, payloadJson: String) -> ApiResult<String>,
     onSynthesizeSpeech: suspend (String, String) -> ApiResult<ByteArray>,
+    onQuickAddSpace: () -> Unit = {},
+    onQuickAddBatch: () -> Unit = {},
+    onQuickAddSeed: () -> Unit = {},
+    onQuickStockUpdate: () -> Unit = {},
+    onQuickManualOrder: () -> Unit = {},
+    onQuickLogIssue: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -140,6 +163,8 @@ fun AssistantToolSheet(
     }
     var manageMode by remember { mutableStateOf(false) }
     var autoSpeak by remember { mutableStateOf(false) }
+    var autoSendVoice by remember { mutableStateOf(true) }
+    var isListening by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var executingId by remember { mutableStateOf<String?>(null) }
@@ -147,21 +172,39 @@ fun AssistantToolSheet(
     var error by remember { mutableStateOf<String?>(null) }
     val messages = remember { mutableStateListOf<AssistantChatBubble>() }
 
-    // Audio playback (Backend MP3 via OpenRouter speech, with device TextToSpeech fallback)
+    // Audio playback (Cloud MP3 with device TextToSpeech + UtteranceProgressListener)
     val mediaPlayer = remember { MediaPlayer() }
     var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+    var speechRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
     DisposableEffect(context) {
         var engine: TextToSpeech? = null
         engine = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
+                engine?.setOnUtteranceProgressListener(
+                    object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {}
+                        override fun onDone(utteranceId: String?) {
+                            if (speakingId == utteranceId) speakingId = null
+                        }
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            if (speakingId == utteranceId) speakingId = null
+                        }
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            if (speakingId == utteranceId) speakingId = null
+                        }
+                    },
+                )
                 ttsEngine = engine
             }
         }
         onDispose {
-            runCatching { mediaPlayer.stop() }
+            runCatching { speechRecognizer?.destroy() }
+            speechRecognizer = null
+            runCatching { if (mediaPlayer.isPlaying) mediaPlayer.stop() }
             runCatching { mediaPlayer.release() }
-            runCatching { engine.stop() }
-            runCatching { engine.shutdown() }
+            runCatching { engine?.stop() }
+            runCatching { engine?.shutdown() }
         }
     }
 
@@ -202,7 +245,7 @@ fun AssistantToolSheet(
                 }.isSuccess
                 if (played) return@launch
             }
-            // Device TTS fallback
+            // Device TTS fallback — UtteranceProgressListener clears speakingId on finish/error
             val tts = ttsEngine
             if (tts != null) {
                 val locale = when (selectedLang) {
@@ -213,40 +256,50 @@ fun AssistantToolSheet(
                     else -> Locale.forLanguageTag("en-IN")
                 }
                 tts.language = locale
-                tts.speak(clean.take(2000), TextToSpeech.QUEUE_FLUSH, null, bubbleId)
-                speakingId = null
+                val result = tts.speak(clean.take(2500), TextToSpeech.QUEUE_FLUSH, null, bubbleId)
+                if (result == TextToSpeech.ERROR) {
+                    speakingId = null
+                    error = "Voice playback unavailable on this device."
+                }
             } else {
                 speakingId = null
-                error = "Voice playback unavailable on this device."
+                error = "Voice playback engine is initializing — tap again in a second."
             }
         }
     }
 
-    val voiceLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            val spoken = matches?.firstOrNull()?.trim().orEmpty()
-            if (spoken.isNotBlank()) {
-                prompt = spoken
-            }
-        }
-    }
+    val liveSheds = remember(state.sheds) { state.sheds.filter { !it.isSample } }
+    val liveActiveBatches = remember(state.batches) { state.batches.filter { !it.isSample && it.status == "active" } }
 
-    val quickPrompts = if (manageMode) {
-        listOf(
-            "Create a Tomato batch with 1200 plants",
-            "Create a new Polyhouse space of capacity 5000",
-            "Log an issue: Check drip line in Polyhouse 1",
-        )
-    } else {
-        listOf(
-            "Which batches are ready this week?",
-            "Pro-tray cocopeat ratio & damping-off care",
-            "Hardening schedule before seedling dispatch",
-            "Summarize my low stock seeds & pending orders",
-        )
+    val quickPrompts = remember(manageMode, liveSheds, liveActiveBatches, defaultContact) {
+        if (manageMode) {
+            buildList {
+                val firstShed = liveSheds.firstOrNull()
+                if (firstShed != null) {
+                    val firstSec = firstShed.sections.firstOrNull() ?: "Section A"
+                    add(
+                        "Create a Tomato Arka Rakshak batch in ${firstShed.name} section $firstSec with 1200 seeds, 1100 germinated, 1050 plants, stage sown, sown on ${LocalDate.now()}",
+                    )
+                }
+                val firstBatch = liveActiveBatches.firstOrNull()
+                if (firstBatch != null) {
+                    val phone = defaultContact.ifBlank { "9876543210" }
+                    add(
+                        "Save and publish listing for ${firstBatch.crop} batch ${firstBatch.id} at Rs 3.50 per plant, minimum 100 plants, contact $phone",
+                    )
+                }
+                add("Create a Polyhouse space named Polyhouse ${liveSheds.size + 1} capacity 5000 with sections Bed A, Bed B")
+                add("Add a Chilli Guntur Teja vegetable seed lot of 5000 seeds with low stock threshold 1000")
+                add("Log an issue: Inspect drip emitters in ${firstShed?.name ?: "nursery"}")
+            }
+        } else {
+            listOf(
+                "Which batches are ready this week?",
+                "Pro-tray cocopeat ratio & damping-off care",
+                "Hardening schedule before seedling dispatch",
+                "Summarize my low stock seeds & pending orders",
+            )
+        }
     }
 
     fun submit(q: String) {
@@ -295,6 +348,107 @@ fun AssistantToolSheet(
         }
     }
 
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        isListening = false
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val spoken = matches?.firstOrNull()?.trim().orEmpty()
+            if (spoken.isNotBlank()) {
+                prompt = spoken
+                if (autoSendVoice && isOnline && !loading) submit(spoken)
+            }
+        }
+    }
+
+    fun buildSpeechIntent(): Intent {
+        val bcpTag = when (selectedLang) {
+            "te" -> "te-IN"
+            "hi" -> "hi-IN"
+            "ta" -> "ta-IN"
+            "kn" -> "kn-IN"
+            else -> "en-IN"
+        }
+        return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, bcpTag)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to KrishiNest Assistant")
+        }
+    }
+
+    fun startVoiceCapture() {
+        stopSpeaking()
+        error = null
+        if (isListening) {
+            runCatching { speechRecognizer?.stopListening() }
+            isListening = false
+            return
+        }
+        val intent = buildSpeechIntent()
+        if (SpeechRecognizer.isRecognitionAvailable(context)) {
+            val started = runCatching {
+                speechRecognizer?.destroy()
+                val sr = SpeechRecognizer.createSpeechRecognizer(context)
+                speechRecognizer = sr
+                sr.setRecognitionListener(
+                    object : RecognitionListener {
+                        override fun onReadyForSpeech(params: Bundle?) { isListening = true }
+                        override fun onBeginningOfSpeech() { isListening = true }
+                        override fun onRmsChanged(rmsdB: Float) {}
+                        override fun onBufferReceived(buffer: ByteArray?) {}
+                        override fun onEndOfSpeech() { isListening = false }
+                        override fun onError(errCode: Int) {
+                            isListening = false
+                            if (errCode == SpeechRecognizer.ERROR_NO_MATCH || errCode == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                                error = "Didn't catch that — tap the mic and speak clearly."
+                            } else {
+                                runCatching { voiceLauncher.launch(intent) }.onFailure {
+                                    error = "Voice input not available on this device."
+                                }
+                            }
+                        }
+                        override fun onResults(results: Bundle?) {
+                            isListening = false
+                            val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                ?.firstOrNull()?.trim().orEmpty()
+                            if (spoken.isNotBlank()) {
+                                prompt = spoken
+                                if (autoSendVoice && isOnline && !loading) submit(spoken)
+                            }
+                        }
+                        override fun onPartialResults(partialResults: Bundle?) {
+                            val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                ?.firstOrNull()?.trim().orEmpty()
+                            if (partial.isNotBlank()) prompt = partial
+                        }
+                        override fun onEvent(eventType: Int, params: Bundle?) {}
+                    },
+                )
+                isListening = true
+                sr.startListening(intent)
+            }.isSuccess
+            if (started) return
+        }
+        runCatching { voiceLauncher.launch(intent) }.onFailure {
+            isListening = false
+            error = "Voice input not available on this device."
+        }
+    }
+
+    val micPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            startVoiceCapture()
+        } else {
+            runCatching { voiceLauncher.launch(buildSpeechIntent()) }.onFailure {
+                error = "Microphone permission is required for voice commands."
+            }
+        }
+    }
+
     ModalBottomSheet(onDismissRequest = { stopSpeaking(); onDismiss() }, sheetState = sheetState) {
         Column(
             modifier = Modifier
@@ -311,8 +465,12 @@ fun AssistantToolSheet(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = colors.primary)
                     Column {
-                        Text("KrishiNest AI · RAG Assistant", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-                        Text("Retrieves live nursery records + ICAR/IIHR/TNAU/FAO KB", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text("KrishiNest AI · Voice & Manage", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                        Text(
+                            text = if (isListening) "Listening… speak now" else "Live nursery records + ICAR/IIHR/TNAU/FAO references",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isListening) colors.primary else colors.onSurfaceVariant,
+                        )
                     }
                 }
                 if (messages.isNotEmpty()) {
@@ -323,7 +481,7 @@ fun AssistantToolSheet(
                 }
             }
 
-            // Language + Mode row
+            // Language row
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -337,17 +495,17 @@ fun AssistantToolSheet(
                 }
             }
 
+            // Mode & Voice toggles card
             Surface(
                 color = colors.surfaceVariant,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = !manageMode,
                             onClick = { manageMode = false },
@@ -359,9 +517,49 @@ fun AssistantToolSheet(
                             label = { Text("Manage Records") },
                         )
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Voice", style = MaterialTheme.typography.labelSmall)
-                        Switch(checked = autoSpeak, onCheckedChange = { autoSpeak = it })
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Auto-send voice", style = MaterialTheme.typography.labelSmall)
+                            Switch(checked = autoSendVoice, onCheckedChange = { autoSendVoice = it })
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Auto-speak", style = MaterialTheme.typography.labelSmall)
+                            Switch(checked = autoSpeak, onCheckedChange = { autoSpeak = it })
+                        }
+                    }
+                }
+            }
+
+            // Modern 1-Tap Quick Open actions when in Manage Records mode
+            if (manageMode) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "1-Tap Direct Actions",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = colors.primary,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(
+                            "+ Batch" to onQuickAddBatch,
+                            "+ Space" to onQuickAddSpace,
+                            "+ Seed" to onQuickAddSeed,
+                            "Update Stock" to onQuickStockUpdate,
+                            "Walk-in Sale" to onQuickManualOrder,
+                            "Log Issue" to onQuickLogIssue,
+                        ).forEach { (label, action) ->
+                            FilterChip(
+                                selected = false,
+                                onClick = { stopSpeaking(); onDismiss(); action() },
+                                label = { Text(label) },
+                            )
+                        }
                     }
                 }
             }
@@ -369,11 +567,15 @@ fun AssistantToolSheet(
             // Conversation messages or initial RAG greeting
             if (messages.isEmpty()) {
                 val greeting = when (selectedLang) {
-                    "te" -> "నమస్కారం! పంటలు, నారు బ్యాచ్‌లు, విత్తనాలు, నీటిపారుదల లేదా ప్రో-ట్రేల గురించి అడగండి."
-                    "hi" -> "नमस्ते! फसल, नर्सरी बैच, बीज, सिंचाई या प्रो-ट्रे देखभाल के बारे में पूछें।"
-                    "ta" -> "வணக்கம்! நாற்றுகள், விதைகள், நீர்ப்பாசனம் அல்லது நர்சரி பராமரிப்பு பற்றி கேளுங்கள்."
-                    "kn" -> "ನಮಸ್ಕಾರ! ಸಸಿಗಳು, ಬೀಜಗಳು, ನೀರಾವರಿ ಅಥವಾ ನರ್ಸರಿ ನಿರ್ವಹಣೆಯ ಬಗ್ಗೆ ಕೇಳಿ."
-                    else -> "Hi! Ask about your live batches, seed stock, orders, or best practices — answers are grounded in your records and ICAR/IIHR/TNAU/FAO horticulture references with citations."
+                    "te" -> "నమస్కారం! పంటలు, నారు బ్యాచ్‌లు, విత్తనాలు, నీటిపారుదల గురించి అడగండి లేదా మైక్ నొక్కి మాట్లాడండి."
+                    "hi" -> "नमस्ते! फसल, नर्सरी बैच, बीज, सिंचाई के बारे में पूछें या माइक दबाकर बोलें।"
+                    "ta" -> "வணக்கம்! நாற்றுகள், விதைகள், நீர்ப்பாசனம் பற்றி கேளுங்கள் அல்லது மைக்கை அழுத்தி பேசவும்."
+                    "kn" -> "ನಮಸ್ಕಾರ! ಸಸಿಗಳು, ಬೀಜಗಳು, ನೀರಾವರಿ ಬಗ್ಗೆ ಕೇಳಿ ಅಥವಾ ಮೈಕ್ ಒತ್ತಿ ಮಾತನಾಡಿ."
+                    else -> if (manageMode) {
+                        "Tell or speak a record change below — I'll draft a verified preview card before saving anything. Or use the 1-Tap buttons above."
+                    } else {
+                        "Hi! Ask or speak about your live batches, seed stock, orders, or best practices — answers are grounded in your records and verified horticulture references."
+                    }
                 }
                 Surface(
                     color = colors.primaryContainer.copy(alpha = 0.65f),
@@ -390,8 +592,9 @@ fun AssistantToolSheet(
             }
             if (messages.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    messages.forEach { msg ->
+                    messages.forEachIndexed { msgIdx, msg ->
                         val isUser = msg.role == "user"
+                        val precedingUserText = if (!isUser && msgIdx > 0) messages[msgIdx - 1].takeIf { it.role == "user" }?.content.orEmpty() else ""
                         Surface(
                             color = if (isUser) colors.primary.copy(alpha = 0.12f) else colors.primaryContainer,
                             shape = RoundedCornerShape(14.dp),
@@ -460,7 +663,7 @@ fun AssistantToolSheet(
                                     }
                                 }
 
-                                // Confirm / Execute prepared record mutation
+                                // Confirm / Edit prepared record mutation
                                 msg.preparedAction?.let { prep ->
                                     if (msg.actionAppliedMessage != null) {
                                         Surface(color = AccentGreen.copy(alpha = 0.18f), shape = RoundedCornerShape(10.dp)) {
@@ -474,13 +677,32 @@ fun AssistantToolSheet(
                                             color = colors.surface,
                                             shape = RoundedCornerShape(12.dp),
                                             border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f)),
+                                            modifier = Modifier.fillMaxWidth(),
                                         ) {
-                                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 Text(
                                                     text = prep.summary.ifBlank { "Action ready: ${prep.actionType}" },
-                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                    color = colors.primary,
                                                 )
-                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                if (prep.detailLines.isNotEmpty()) {
+                                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                        prep.detailLines.forEach { line ->
+                                                            Text("• $line", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                                        }
+                                                    }
+                                                }
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                                    OutlinedButton(
+                                                        enabled = executingId == null,
+                                                        onClick = {
+                                                            prompt = precedingUserText.ifBlank { prep.summary }
+                                                        },
+                                                        modifier = Modifier.heightIn(min = 42.dp),
+                                                    ) {
+                                                        Icon(Icons.Filled.Edit, null, modifier = Modifier.size(15.dp))
+                                                        Text(" Edit")
+                                                    }
                                                     Button(
                                                         enabled = isOnline && executingId == null,
                                                         onClick = {
@@ -531,12 +753,12 @@ fun AssistantToolSheet(
                         selected = false,
                         enabled = isOnline && !loading,
                         onClick = { submit(sample) },
-                        label = { Text(sample) },
+                        label = { Text(sample.take(44) + if (sample.length > 44) "…" else "") },
                     )
                 }
             }
 
-            // Input bar with Mic button
+            // Input bar with runtime-permission Mic button
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -544,37 +766,39 @@ fun AssistantToolSheet(
                 AppTextField(
                     value = prompt,
                     onValueChange = { prompt = it; error = null },
-                    label = if (manageMode) "e.g., Create Tomato batch 1000 plants…" else "Ask about batches, orders, seeds, crops…",
+                    label = when {
+                        isListening -> "Listening… speak now"
+                        manageMode -> "e.g., Create Tomato batch…"
+                        else -> "Ask about batches, orders, seeds…"
+                    },
                     imeAction = ImeAction.Send,
                     onDone = { submit(prompt) },
                     modifier = Modifier.weight(1f),
                 )
                 Surface(
-                    color = colors.primaryContainer,
+                    color = if (isListening) colors.errorContainer else colors.primaryContainer,
                     shape = CircleShape,
                 ) {
                     IconButton(
                         enabled = !loading,
                         onClick = {
-                            val bcpTag = when (selectedLang) {
-                                "te" -> "te-IN"
-                                "hi" -> "hi-IN"
-                                "ta" -> "ta-IN"
-                                "kn" -> "kn-IN"
-                                else -> "en-IN"
-                            }
-                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, bcpTag)
-                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to KrishiNest Assistant")
-                            }
-                            runCatching { voiceLauncher.launch(intent) }.onFailure {
-                                error = "Voice input not available on this device."
+                            val hasMic = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO,
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (hasMic || isListening) {
+                                startVoiceCapture()
+                            } else {
+                                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             }
                         },
                         modifier = Modifier.size(48.dp),
                     ) {
-                        Icon(Icons.Filled.Mic, contentDescription = "Voice input", tint = colors.primary)
+                        Icon(
+                            imageVector = if (isListening) Icons.Filled.Stop else Icons.Filled.Mic,
+                            contentDescription = if (isListening) "Stop listening" else "Voice input",
+                            tint = if (isListening) colors.error else colors.primary,
+                        )
                     }
                 }
             }
@@ -1395,13 +1619,59 @@ fun WeatherDetailSheet(
     weather: WeatherSummary?,
     latitude: Double?,
     longitude: Double?,
+    locationLabel: String = "",
+    isOnline: Boolean = true,
+    onFetchDetailed: (suspend (Double?, Double?) -> ApiResult<NurseryBackendService.DetailedWeatherReport>)? = null,
+    onSearchPlaces: (suspend (String) -> ApiResult<List<NurseryBackendService.PlaceSearchResult>>)? = null,
+    onOpenProfileLocation: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val colors = MaterialTheme.colorScheme
-    val isRainy = (weather?.rainChancePercent ?: 0) >= 40
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val scope = rememberCoroutineScope()
+
+    var activeLat by remember(latitude) { mutableStateOf(latitude) }
+    var activeLng by remember(longitude) { mutableStateOf(longitude) }
+    var activeLabel by remember(locationLabel) { mutableStateOf(locationLabel) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<NurseryBackendService.PlaceSearchResult>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+
+    var loading by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf<NurseryBackendService.DetailedWeatherReport?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val hubCoords = remember {
+        listOf(
+            Triple("Hyderabad", 17.3850, 78.4867),
+            Triple("Guntur", 16.3067, 80.4365),
+            Triple("Kurnool", 15.8281, 78.0373),
+            Triple("Warangal", 17.9689, 79.5941),
+            Triple("Bengaluru", 12.9716, 77.5946),
+            Triple("Pune", 18.5204, 73.8567),
+        )
+    }
+
+    LaunchedEffect(activeLat, activeLng, isOnline) {
+        val fetcher = onFetchDetailed ?: return@LaunchedEffect
+        if (activeLat == null || activeLng == null || !isOnline) return@LaunchedEffect
+        loading = true
+        error = null
+        when (val res = fetcher(activeLat, activeLng)) {
+            is ApiResult.Success -> report = res.data
+            is ApiResult.Error -> error = res.message
+        }
+        loading = false
+    }
+
+    val isRainy = (report?.rainChancePct ?: weather?.rainChancePercent ?: 0) >= 45
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1411,10 +1681,177 @@ fun WeatherDetailSheet(
                     tint = if (isRainy) colors.primary else Sun,
                     modifier = Modifier.size(30.dp),
                 )
-                Text("Nursery Weather", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                Column(Modifier.weight(1f)) {
+                    Text("7-Day Horticulture Weather", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                    val coordSub = if (activeLat != null && activeLng != null) {
+                        activeLabel.ifBlank { "${"%.3f".format(activeLat)}, ${"%.3f".format(activeLng)}" }
+                    } else {
+                        "Pick a location or save nursery GPS in Profile"
+                    }
+                    Text(coordSub, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                }
             }
 
-            if (weather != null) {
+            // Place search fallback (works even before Profile GPS is saved)
+            if (onSearchPlaces != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    AppTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        label = "Search village, town or district",
+                        leadingIcon = Icons.Filled.Search,
+                        imeAction = ImeAction.Search,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        enabled = isOnline && !searching && searchQuery.trim().length >= 2,
+                        onClick = {
+                            scope.launch {
+                                searching = true
+                                error = null
+                                when (val res = onSearchPlaces(searchQuery.trim())) {
+                                    is ApiResult.Success -> searchResults = res.data.take(5)
+                                    is ApiResult.Error -> error = res.message
+                                }
+                                searching = false
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.heightIn(min = 50.dp),
+                    ) {
+                        if (searching) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                        else Text("Find")
+                    }
+                }
+                if (searchResults.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        searchResults.forEach { place ->
+                            Surface(
+                                color = colors.surfaceVariant,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    activeLat = place.latitude
+                                    activeLng = place.longitude
+                                    activeLabel = place.label
+                                    searchResults = emptyList()
+                                    searchQuery = ""
+                                },
+                            ) {
+                                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(Icons.Filled.LocationOn, null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                                    Text(place.label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Quick regional hub chips
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                hubCoords.forEach { (hubName, hLat, hLng) ->
+                    FilterChip(
+                        selected = activeLabel.equals(hubName, ignoreCase = true),
+                        onClick = {
+                            activeLat = hLat
+                            activeLng = hLng
+                            activeLabel = hubName
+                        },
+                        label = { Text(hubName) },
+                    )
+                }
+            }
+
+            if (loading) {
+                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else if (report != null) {
+                val r = report!!
+                Surface(color = colors.primaryContainer, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "${r.tempC}°C  ·  ${r.conditionLabel}",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = colors.onPrimaryContainer,
+                            )
+                            Surface(color = colors.surface.copy(alpha = 0.85f), shape = RoundedCornerShape(8.dp)) {
+                                Text(
+                                    text = "Rain ${r.rainChancePct}% ${r.rainTimeLabel}".trim(),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = EmeraldPrimary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        Text(r.horticultureTip, style = MaterialTheme.typography.bodyMedium, color = colors.onPrimaryContainer)
+                    }
+                }
+
+                // 2x2 Microclimate KPI Grid
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    WeatherKpiCard("Humidity", "${r.humidityPct}%", "Relative air RH", Modifier.weight(1f))
+                    WeatherKpiCard("Wind Speed", "${r.windKph} km/h", "Spray & vent guide", Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    WeatherKpiCard("FAO ET₀ Loss", "${r.todayEt0Mm} mm", "Daily water demand", Modifier.weight(1f))
+                    WeatherKpiCard("24h Rain Risk", "${r.rainChancePct}%", r.rainTimeLabel.ifBlank { "Peak chance" }, Modifier.weight(1f))
+                }
+
+                // Polyhouse & Irrigation Advisory
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = colors.surface),
+                    border = BorderStroke(1.dp, colors.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Filled.WaterDrop, null, tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
+                            Text("Polyhouse & Irrigation Advisory", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                        }
+                        r.polyhouseAdvice.forEach { tip ->
+                            Text("• $tip", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                    }
+                }
+
+                // 7-Day Forecast Rows
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = colors.surface),
+                    border = BorderStroke(1.dp, colors.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Filled.Air, null, tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
+                            Text("7-Day Horticulture Forecast", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                        }
+                        r.daily.forEachIndexed { idx, d ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(d.dayLabel, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Medium), modifier = Modifier.weight(1.1f))
+                                Text("Rain ${d.rainChancePct}%", style = MaterialTheme.typography.labelSmall, color = if (d.rainChancePct >= 50) EmeraldPrimary else colors.onSurfaceVariant, modifier = Modifier.weight(0.9f))
+                                Text("ET₀ ${d.et0Mm}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(0.8f))
+                                Text("${d.minTempC}°–${d.maxTempC}°C", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
+                            }
+                            if (idx < r.daily.lastIndex) HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
+                        }
+                    }
+                }
+            } else if (weather != null) {
                 Surface(color = colors.primaryContainer, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
@@ -1425,21 +1862,29 @@ fun WeatherDetailSheet(
                         Text(weather.tip, style = MaterialTheme.typography.bodyMedium, color = colors.onPrimaryContainer)
                     }
                 }
-                if (latitude != null && longitude != null) {
-                    Text(
-                        text = "Coordinates: ${"%.4f".format(latitude)}, ${"%.4f".format(longitude)} (Open-Meteo live forecast)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
             } else {
                 Text(
-                    text = "Set your nursery latitude & longitude in Profile -> Edit profile to see live weather forecasts and watering tips.",
+                    text = "Tap a city chip or search your village above to view live 7-day horticulture weather & watering advice.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                 )
             }
-            HorizontalDivider(color = colors.outlineVariant)
+
+            error?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error)
+            }
+
+            if ((latitude == null || longitude == null) && onOpenProfileLocation != null) {
+                OutlinedButton(
+                    onClick = { onDismiss(); onOpenProfileLocation() },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                ) {
+                    Icon(Icons.Filled.LocationOn, null, modifier = Modifier.size(16.dp))
+                    Text("  Set permanent nursery GPS pin in Profile")
+                }
+            }
+
             Button(
                 onClick = onDismiss,
                 shape = RoundedCornerShape(12.dp),
@@ -1449,6 +1894,28 @@ fun WeatherDetailSheet(
                 Text("Close")
             }
             Spacer(Modifier.height(10.dp))
+        }
+    }
+}
+
+@Composable
+private fun WeatherKpiCard(
+    label: String,
+    value: String,
+    hint: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
+        border = BorderStroke(1.dp, colors.outlineVariant),
+        modifier = modifier,
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary)
+            Text(hint, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         }
     }
 }
