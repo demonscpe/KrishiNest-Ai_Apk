@@ -75,6 +75,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.krishinest_ai.backend.FarmerBackendService.DemoPaymentAttempt
+import com.krishinest_ai.backend.FarmerBackendService.DemoPaymentAuthResult
 import com.krishinest_ai.data.ApiResult
 import com.krishinest_ai.data.MarketplaceOrder
 import com.krishinest_ai.data.PlantRequestItem
@@ -162,6 +164,9 @@ fun FarmerRequestsTab(
         onDone()
     },
     onSwitchToPayAtNursery: (orderId: String) -> Unit,
+    onStartDemoPayment: suspend (orderId: String, method: String, instrument: JSONObject) -> ApiResult<DemoPaymentAttempt> = { _, _, _ -> ApiResult.Error("Unavailable") },
+    onAuthorizeDemoPayment: suspend (String, String, String, String, String, String) -> ApiResult<DemoPaymentAuthResult> = { _, _, _, _, _, _ -> ApiResult.Error("Unavailable") },
+    onSwitchToPayAtNurserySuspending: suspend (orderId: String) -> ApiResult<Unit> = { onSwitchToPayAtNursery(it); ApiResult.Success(Unit) },
     onCancelOrder: (orderId: String, reason: String) -> Unit,
     onDownloadReceipt: suspend (orderId: String) -> ApiResult<ByteArray>,
     onDownloadInvoice: suspend (orderId: String) -> ApiResult<ByteArray> = { ApiResult.Error("Invoice unavailable.") },
@@ -455,105 +460,21 @@ fun FarmerRequestsTab(
         }
     }
 
-    // ─── Multi-Method Secure Payment Dialog ───
+    // ─── Web-Parity Demo Payment Modal (UPI QR / UPI ID + MPIN keypad / Net Banking / Card + Instant Receipt PDF) ───
     activeOrderForPay?.let { ord ->
-        SecureScreenEffect(enabled = true)
-        var method by remember { mutableStateOf("upi") } // upi | netbanking | card
-        var upi by remember { mutableStateOf("farmer@upi") }
-        var mpin by remember { mutableStateOf("") }
-        var bankName by remember { mutableStateOf("SBI") }
-        var bankUserId by remember { mutableStateOf("") }
-        var bankPassword by remember { mutableStateOf("") }
-        var cardNumber by remember { mutableStateOf("") }
-        var cardHolder by remember { mutableStateOf(state.farmerName) }
-        var cardExpiry by remember { mutableStateOf("12/29") }
-        var cardCvv by remember { mutableStateOf("") }
-        var otp by remember { mutableStateOf("") }
-        var busy by remember { mutableStateOf(false) }
-        var payErr by remember { mutableStateOf<String?>(null) }
-
-        val ready = when (method) {
-            "upi" -> upi.contains("@") && mpin.length in 4..6
-            "netbanking" -> bankUserId.isNotBlank() && bankPassword.isNotBlank() && otp.length >= 4
-            else -> cardNumber.filter(Char::isDigit).length in 13..19 &&
-                cardHolder.trim().length >= 2 &&
-                cardExpiry.matches(Regex("^(0[1-9]|1[0-2])/\\d{2}$")) &&
-                cardCvv.length in 3..4 &&
-                otp.length >= 4
-        }
-
-        AlertDialog(
-            onDismissRequest = { if (!busy) activeOrderForPay = null },
-            title = { Text("Secure Payment Gateway") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text("Order ${ord.requestCode} · ₹${ord.totalAmount.toInt()}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        FilterChip(selected = method == "upi", onClick = { method = "upi"; payErr = null }, label = { Text("UPI MPIN") })
-                        FilterChip(selected = method == "netbanking", onClick = { method = "netbanking"; payErr = null }, label = { Text("Net Bank") })
-                        FilterChip(selected = method == "card", onClick = { method = "card"; payErr = null }, label = { Text("Card") })
-                    }
-                    when (method) {
-                        "upi" -> {
-                            AppTextField(value = upi, onValueChange = { upi = it; payErr = null }, label = "UPI ID (e.g. farmer@upi)")
-                            AppTextField(value = mpin, onValueChange = { mpin = it.filter(Char::isDigit).take(6); payErr = null }, label = "Demo UPI MPIN (4–6 digits)", isPassword = true, keyboardType = KeyboardType.Number)
-                        }
-                        "netbanking" -> {
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf("SBI", "HDFC", "ICICI", "Axis", "Canara", "Union Bank").forEach { b ->
-                                    FilterChip(selected = bankName == b, onClick = { bankName = b }, label = { Text(b) })
-                                }
-                            }
-                            AppTextField(value = bankUserId, onValueChange = { bankUserId = it; payErr = null }, label = "Demo Bank User ID")
-                            AppTextField(value = bankPassword, onValueChange = { bankPassword = it; payErr = null }, label = "Demo Bank Password", isPassword = true)
-                            AppTextField(value = otp, onValueChange = { otp = it.filter(Char::isDigit).take(6); payErr = null }, label = "Demo OTP", isPassword = true, keyboardType = KeyboardType.Number)
-                        }
-                        else -> {
-                            AppTextField(value = cardNumber, onValueChange = { cardNumber = it.filter(Char::isDigit).take(19); payErr = null }, label = "Demo Card Number (Luhn valid)", keyboardType = KeyboardType.Number)
-                            AppTextField(value = cardHolder, onValueChange = { cardHolder = it; payErr = null }, label = "Card Holder Name")
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                AppTextField(value = cardExpiry, onValueChange = { cardExpiry = it.take(5); payErr = null }, label = "MM/YY", modifier = Modifier.weight(1f))
-                                AppTextField(value = cardCvv, onValueChange = { cardCvv = it.filter(Char::isDigit).take(4); payErr = null }, label = "CVV", isPassword = true, keyboardType = KeyboardType.Number, modifier = Modifier.weight(1f))
-                            }
-                            AppTextField(value = otp, onValueChange = { otp = it.filter(Char::isDigit).take(6); payErr = null }, label = "Demo OTP", isPassword = true, keyboardType = KeyboardType.Number)
-                        }
-                    }
-                    payErr?.let {
-                        Surface(color = colors.errorContainer, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            Text(it, color = colors.onErrorContainer, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
-                        }
-                    }
-                }
+        FarmerDemoPaymentDialog(
+            order = ord,
+            onStartPayment = onStartDemoPayment,
+            onAuthorizePayment = onAuthorizeDemoPayment,
+            onSwitchToPayAtNursery = onSwitchToPayAtNurserySuspending,
+            onDownloadReceipt = onDownloadReceipt,
+            onDismiss = {
+                activeOrderForPay = null
+                onRefresh()
             },
-            dismissButton = { TextButton(enabled = !busy, onClick = { activeOrderForPay = null }) { Text("Cancel") } },
-            confirmButton = {
-                TextButton(
-                    enabled = !busy && ready,
-                    onClick = {
-                        busy = true
-                        payErr = null
-                        val inst = when (method) {
-                            "upi" -> JSONObject().put("upi_id", upi.trim()).put("app", "UPI")
-                            "netbanking" -> JSONObject().put("bank_name", bankName)
-                            else -> JSONObject()
-                                .put("card_number", cardNumber.filter(Char::isDigit))
-                                .put("card_holder", cardHolder.trim())
-                                .put("expiry", cardExpiry.trim())
-                                .put("cvv", cardCvv.trim())
-                        }
-                        onPayOnlineFull(
-                            ord.id,
-                            method,
-                            inst,
-                            mpin,
-                            bankUserId,
-                            bankPassword,
-                            otp,
-                            { err -> busy = false; payErr = err },
-                            { busy = false; activeOrderForPay = null },
-                        )
-                    },
-                ) { Text(if (busy) "Authorizing…" else "Pay ₹${ord.totalAmount.toInt()}", fontWeight = FontWeight.Bold) }
+            onViewRequests = {
+                activeOrderForPay = null
+                onRefresh()
             },
         )
     }
@@ -705,8 +626,7 @@ private fun FarmerOrderCard(
     val stepIdx = steps.indexOf(currentStage)
     val (payColor, payLabel) = paymentChipColors(order.paymentStatus)
     val stColor = statusChipColor(currentStage)
-    val invoiceAllowed = order.status != "requested" &&
-        !(order.status in setOf("cancelled", "rejected") && order.invoiceNumber.isBlank() && order.paidAt.isBlank())
+    val isDelivered = order.status.equals("delivered", ignoreCase = true)
 
     val recShareKey = "${order.id}:rec:s"
     val recPrintKey = "${order.id}:rec:p"
@@ -786,15 +706,19 @@ private fun FarmerOrderCard(
                 }
             }
 
-            // Payment & Contact Actions
-            if (order.paymentOption == "online" && order.paymentStatus != "paid" && order.paymentStatus != "refunded" && order.status !in setOf("cancelled", "rejected")) {
+            // Payment & Contact Actions (keeps Pay at Nursery + offers Pay Now on ANY open unpaid order!)
+            val canPayOnlineNow = order.paymentStatus !in setOf("paid", "refunded") &&
+                order.status in setOf("requested", "confirmed", "ready")
+            if (canPayOnlineNow) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(enabled = isOnline, onClick = onPayOnline, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
                         Icon(Icons.Filled.Payments, null, modifier = Modifier.size(16.dp))
-                        Text(" Pay Online")
+                        Text(" Pay Now")
                     }
-                    OutlinedButton(enabled = isOnline, onClick = onSwitchCod, shape = RoundedCornerShape(10.dp)) {
-                        Text("Pay at Nursery")
+                    if (order.paymentOption == "online" && order.paymentStatus != "pay_at_nursery" && order.status in setOf("requested", "confirmed")) {
+                        OutlinedButton(enabled = isOnline, onClick = onSwitchCod, shape = RoundedCornerShape(10.dp)) {
+                            Text("Pay at Nursery")
+                        }
                     }
                 }
             }
@@ -827,33 +751,31 @@ private fun FarmerOrderCard(
                 }
             }
 
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
-
-            // Receipt & Invoice PDF Row (Share + Print)
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(enabled = isOnline && busyPdfKey == null, onClick = onShareReceipt, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                    if (busyPdfKey == recShareKey) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                    else Icon(Icons.Filled.PictureAsPdf, null, modifier = Modifier.size(14.dp))
-                    Text(" Receipt", style = MaterialTheme.typography.labelSmall)
+            // Receipt & Invoice PDF Row (shown ONLY once order is Delivered)
+            if (isDelivered) {
+                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(enabled = isOnline && busyPdfKey == null, onClick = onShareReceipt, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                        if (busyPdfKey == recShareKey) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Filled.PictureAsPdf, null, modifier = Modifier.size(14.dp))
+                        Text(" Receipt", style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(enabled = isOnline && busyPdfKey == null, onClick = onPrintReceipt, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                        if (busyPdfKey == recPrintKey) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Filled.Print, null, modifier = Modifier.size(14.dp))
+                        Text(" Print", style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(enabled = isOnline && busyPdfKey == null, onClick = onShareInvoice, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                        if (busyPdfKey == invShareKey) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Filled.Download, null, modifier = Modifier.size(14.dp))
+                        Text(" Invoice", style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(enabled = isOnline && busyPdfKey == null, onClick = onPrintInvoice, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                        if (busyPdfKey == invPrintKey) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Filled.Print, null, modifier = Modifier.size(14.dp))
+                        Text(" Print", style = MaterialTheme.typography.labelSmall)
+                    }
                 }
-                OutlinedButton(enabled = isOnline && busyPdfKey == null, onClick = onPrintReceipt, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                    if (busyPdfKey == recPrintKey) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                    else Icon(Icons.Filled.Print, null, modifier = Modifier.size(14.dp))
-                    Text(" Print", style = MaterialTheme.typography.labelSmall)
-                }
-                OutlinedButton(enabled = isOnline && invoiceAllowed && busyPdfKey == null, onClick = onShareInvoice, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                    if (busyPdfKey == invShareKey) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                    else Icon(Icons.Filled.Download, null, modifier = Modifier.size(14.dp))
-                    Text(" Invoice", style = MaterialTheme.typography.labelSmall)
-                }
-                OutlinedButton(enabled = isOnline && invoiceAllowed && busyPdfKey == null, onClick = onPrintInvoice, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                    if (busyPdfKey == invPrintKey) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                    else Icon(Icons.Filled.Print, null, modifier = Modifier.size(14.dp))
-                    Text(" Print", style = MaterialTheme.typography.labelSmall)
-                }
-            }
-            if (!invoiceAllowed) {
-                Text("Invoice unlocks once the nursery confirms your order.", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             }
         }
     }

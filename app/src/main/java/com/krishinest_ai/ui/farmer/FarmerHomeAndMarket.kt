@@ -78,9 +78,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.krishinest_ai.backend.FarmerBackendService.DemoPaymentAttempt
+import com.krishinest_ai.backend.FarmerBackendService.DemoPaymentAuthResult
 import com.krishinest_ai.backend.FarmerBackendService.FarmerListingItem
 import com.krishinest_ai.backend.FarmerBackendService.PublicNurseryItem
+import com.krishinest_ai.data.ApiResult
+import com.krishinest_ai.data.MarketplaceOrder
 import com.krishinest_ai.ui.components.AppTextField
+import org.json.JSONObject
 import com.krishinest_ai.ui.components.CardListSkeletonLayout
 import com.krishinest_ai.ui.components.ThemeToggleButton
 import com.krishinest_ai.ui.nursery.tools.WhatsAppShareHelper
@@ -312,6 +317,7 @@ fun FarmerMarketTab(
         upiId: String,
         onError: (String) -> Unit,
         onDone: (String) -> Unit,
+        onOrderCreated: ((MarketplaceOrder) -> Unit)?,
     ) -> Unit,
     onCreatePlantRequest: (
         nurseryPublicId: String,
@@ -326,6 +332,11 @@ fun FarmerMarketTab(
     ) -> Unit,
     onAddWishlist: (crop: String, variety: String) -> Unit,
     onDeleteWishlist: (id: String) -> Unit,
+    onStartDemoPayment: suspend (orderId: String, method: String, instrument: JSONObject) -> ApiResult<DemoPaymentAttempt> = { _, _, _ -> ApiResult.Error("Unavailable") },
+    onAuthorizeDemoPayment: suspend (String, String, String, String, String, String) -> ApiResult<DemoPaymentAuthResult> = { _, _, _, _, _, _ -> ApiResult.Error("Unavailable") },
+    onSwitchToPayAtNursery: suspend (orderId: String) -> ApiResult<Unit> = { ApiResult.Error("Unavailable") },
+    onDownloadReceipt: suspend (orderId: String) -> ApiResult<ByteArray> = { ApiResult.Error("Unavailable") },
+    onViewRequests: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -336,6 +347,8 @@ fun FarmerMarketTab(
     var sortMode by rememberSaveable { mutableStateOf("recommended") } // recommended | price_asc | stock_desc | rating_desc
 
     var checkoutListing by remember { mutableStateOf<FarmerListingItem?>(null) }
+    var paymentOrderAfterCheckout by remember { mutableStateOf<MarketplaceOrder?>(null) }
+    var placedNurseryOrder by remember { mutableStateOf<MarketplaceOrder?>(null) }
     var requestNursery by remember { mutableStateOf<PublicNurseryItem?>(null) }
     var publicStorefrontNursery by remember { mutableStateOf<PublicNurseryItem?>(null) }
     var wishCrop by remember { mutableStateOf("") }
@@ -622,68 +635,149 @@ fun FarmerMarketTab(
 
     checkoutListing?.let { listing ->
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        var qty by remember { mutableStateOf(listing.minimumPlants.toString()) }
+        val initialQty = listing.minimumPlants.coerceAtLeast(1)
+        var qty by remember { mutableStateOf(initialQty.toString()) }
         var unit by remember { mutableStateOf("plant") }
         var fulfilment by remember { mutableStateOf("pickup") }
         var address by remember { mutableStateOf("") }
         var notes by remember { mutableStateOf("") }
         var payOption by remember { mutableStateOf("pay_at_nursery") }
-        var upiId by remember { mutableStateOf("farmer@upi") }
         var phone by remember { mutableStateOf(state.phone) }
         var name by remember { mutableStateOf(state.farmerName) }
         var busy by remember { mutableStateOf(false) }
         var err by remember { mutableStateOf<String?>(null) }
 
+        val qtyInt = qty.toIntOrNull() ?: 0
+        val traySize = listing.plantsPerTray?.takeIf { it > 0 } ?: 1
+        val totalPlants = if (unit == "tray") qtyInt * traySize else qtyInt
+        val unitPrice = if (unit == "tray") (listing.pricePerTray ?: listing.pricePerPlant) else listing.pricePerPlant
+        val totalPrice = qtyInt * unitPrice
+
         ModalBottomSheet(onDismissRequest = { if (!busy) checkoutListing = null }, sheetState = sheetState) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Order ${listing.crop}", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-                Text("${listing.nurseryName} · ₹${listing.pricePerPlant}/plant · Min ${listing.minimumPlants}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text("${listing.nurseryName} · ₹${listing.pricePerPlant}/plant · Min ${listing.minimumPlants} · ${listing.plantCount} available", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = unit == "plant", onClick = { unit = "plant" }, label = { Text("By Plant") })
-                    if (listing.pricePerTray != null) {
-                        FilterChip(selected = unit == "tray", onClick = { unit = "tray" }, label = { Text("By Tray (₹${listing.pricePerTray})") })
+                    FilterChip(selected = unit == "plant", onClick = { unit = "plant"; qty = listing.minimumPlants.toString(); err = null }, label = { Text("By Plant") })
+                    if (listing.pricePerTray != null && listing.plantsPerTray != null) {
+                        val minTrays = kotlin.math.ceil(listing.minimumPlants.toDouble() / traySize).toInt().coerceAtLeast(1)
+                        FilterChip(selected = unit == "tray", onClick = { unit = "tray"; qty = minTrays.toString(); err = null }, label = { Text("By Tray (₹${listing.pricePerTray})") })
                     }
                 }
-                AppTextField(value = qty, onValueChange = { qty = it.filter(Char::isDigit) }, label = "Quantity ($unit)", keyboardType = KeyboardType.Number)
-                AppTextField(value = name, onValueChange = { name = it }, label = "Your name")
-                AppTextField(value = phone, onValueChange = { phone = it }, label = "Phone number", keyboardType = KeyboardType.Phone)
+                AppTextField(value = qty, onValueChange = { qty = it.filter(Char::isDigit); err = null }, label = "Quantity ($unit)", keyboardType = KeyboardType.Number)
+                Surface(color = colors.primaryContainer.copy(alpha = 0.65f), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("$totalPlants plants total", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        Text("₹${"%.2f".format(totalPrice)}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = EmeraldPrimary)
+                    }
+                }
+                AppTextField(value = name, onValueChange = { name = it; err = null }, label = "Your name")
+                AppTextField(value = phone, onValueChange = { phone = it; err = null }, label = "Phone number", keyboardType = KeyboardType.Phone)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = fulfilment == "pickup", onClick = { fulfilment = "pickup" }, label = { Text("Pickup at nursery") })
+                    FilterChip(selected = fulfilment == "pickup", onClick = { fulfilment = "pickup"; err = null }, label = { Text("Pickup at nursery") })
                     if (listing.deliveryAvailable) {
-                        FilterChip(selected = fulfilment == "delivery", onClick = { fulfilment = "delivery" }, label = { Text("Delivery") })
+                        FilterChip(selected = fulfilment == "delivery", onClick = { fulfilment = "delivery"; err = null }, label = { Text("Delivery") })
                     }
                 }
                 if (fulfilment == "delivery") {
-                    AppTextField(value = address, onValueChange = { address = it }, label = "Delivery address")
+                    AppTextField(value = address, onValueChange = { address = it; err = null }, label = "Delivery address (required)")
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Payment option", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = payOption == "pay_at_nursery", onClick = { payOption = "pay_at_nursery" }, label = { Text("Pay at nursery") })
-                    FilterChip(selected = payOption == "online", onClick = { payOption = "online" }, label = { Text("Pay online (Demo UPI)") })
+                    FilterChip(selected = payOption == "online", onClick = { payOption = "online" }, label = { Text("Pay online now") })
                 }
                 if (payOption == "online") {
-                    AppTextField(value = upiId, onValueChange = { upiId = it }, label = "UPI ID (e.g., farmer@upi)")
+                    Text(
+                        "Next step opens UPI QR / UPI ID (MPIN 1234), Net Banking, or Card checkout with instant Payment Receipt PDF.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EmeraldPrimary,
+                    )
                 }
                 AppTextField(value = notes, onValueChange = { notes = it }, label = "Notes (optional)")
-                err?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error) }
+                err?.let {
+                    Surface(color = colors.errorContainer, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onErrorContainer, modifier = Modifier.padding(10.dp))
+                    }
+                }
                 Button(
-                    enabled = !busy && (qty.toIntOrNull() ?: 0) > 0 && phone.isNotBlank(),
+                    enabled = !busy && qtyInt > 0 && name.isNotBlank() && phone.filter(Char::isDigit).length >= 6,
                     onClick = {
+                        when {
+                            totalPlants < listing.minimumPlants -> { err = "Minimum order is ${listing.minimumPlants} plants."; return@Button }
+                            totalPlants > listing.plantCount -> { err = "Only ${listing.plantCount} plants currently available."; return@Button }
+                            fulfilment == "delivery" && address.isBlank() -> { err = "Enter a delivery address."; return@Button }
+                        }
                         busy = true; err = null
                         onPlaceOrder(
-                            listing, qty.toIntOrNull() ?: listing.minimumPlants, unit, name, phone,
-                            fulfilment, address, notes, payOption, upiId,
+                            listing, qtyInt, unit, name, phone,
+                            fulfilment, address, notes, payOption, "",
                             { msg -> busy = false; err = msg },
                             { busy = false; checkoutListing = null },
+                            { created ->
+                                if (payOption == "online") paymentOrderAfterCheckout = created
+                                else placedNurseryOrder = created
+                            },
                         )
                     },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                 ) {
-                    Text(if (busy) "Submitting order…" else "Confirm Order", fontWeight = FontWeight.Bold)
+                    Text(
+                        when {
+                            busy -> "Submitting order…"
+                            payOption == "online" -> "Continue to Pay ₹${"%.2f".format(totalPrice)}"
+                            else -> "Place Order (Pay at nursery)"
+                        },
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
                 Spacer(Modifier.height(14.dp))
             }
         }
+    }
+
+    // Pay at Nursery order placed confirmation with optional "Pay Now" button
+    placedNurseryOrder?.let { ord ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { placedNurseryOrder = null },
+            title = { Text("Order Placed!") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${ord.requestCode} · ${ord.crop} (${ord.plants} plants)", fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                    Text("Total: ₹${"%.2f".format(ord.totalAmount)} · Pay at nursery", style = MaterialTheme.typography.bodySmall)
+                    Text("Want to pay online now using UPI QR, UPI ID, Net Banking or Card?", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { placedNurseryOrder = null; onViewRequests() }) {
+                    Text("View My Requests")
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val target = ord
+                    placedNurseryOrder = null
+                    paymentOrderAfterCheckout = target
+                }) { Text("Pay Now") }
+            },
+        )
+    }
+
+    // Full Web-Parity Demo Payment Modal right after Market checkout or "Pay Now"
+    paymentOrderAfterCheckout?.let { ord ->
+        FarmerDemoPaymentDialog(
+            order = ord,
+            onStartPayment = onStartDemoPayment,
+            onAuthorizePayment = onAuthorizeDemoPayment,
+            onSwitchToPayAtNursery = onSwitchToPayAtNursery,
+            onDownloadReceipt = onDownloadReceipt,
+            onDismiss = { paymentOrderAfterCheckout = null },
+            onViewRequests = {
+                paymentOrderAfterCheckout = null
+                onViewRequests()
+            },
+        )
     }
 
     requestNursery?.let { nursery ->

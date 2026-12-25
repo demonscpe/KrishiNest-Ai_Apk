@@ -105,7 +105,7 @@ fun MarketRouteHost(
     var ordersNavToken by rememberSaveable { mutableIntStateOf(navCounter) }
     var route by remember { mutableStateOf<MarketSubRoute>(MarketSubRoute.Main) }
     val isChatOpen = route is MarketSubRoute.OrderChat || route is MarketSubRoute.RequestChat
-    LaunchedEffect(isChatOpen) {
+    androidx.compose.runtime.LaunchedEffect(isChatOpen) {
         onChatOpenChanged(isChatOpen)
     }
     androidx.compose.runtime.DisposableEffect(Unit) {

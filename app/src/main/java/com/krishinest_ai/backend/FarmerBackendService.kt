@@ -134,6 +134,27 @@ class FarmerBackendService(
         val message: String,
     )
 
+    data class DemoPaymentAttempt(
+        val attemptId: String,
+        val method: String,
+        val status: String,
+        val nextStep: String,
+        val maskedInstrument: String,
+        val transactionId: String,
+        val amount: Double,
+    )
+
+    data class DemoPaymentAuthResult(
+        val completed: Boolean,
+        val nextStep: String,
+        val paymentStatus: String,
+        val paymentMethod: String,
+        val paymentReference: String,
+        val paidAt: String,
+        val amountPaid: Double,
+        val attempt: DemoPaymentAttempt,
+    )
+
     suspend fun listFields(token: String): ApiResult<List<FarmerFieldData>> =
         http.request("GET", "/farmer/fields", token) { text ->
             val arr = BackendHttpClient.parseArray(text)
@@ -566,6 +587,127 @@ class FarmerBackendService(
         return http.request("POST", "/marketplace/orders/$orderId/payments/$attemptId/authorize", token, authBody) { text ->
             val obj = JSONObject(text)
             obj.optString("payment_reference").ifBlank { obj.optString("payment_status", "paid") }
+        }
+    }
+
+    suspend fun startDemoPayment(
+        token: String,
+        orderId: String,
+        method: String,
+        instrument: JSONObject,
+    ): ApiResult<DemoPaymentAttempt> {
+        val reqId = UUID.randomUUID().toString().replace("-", "")
+        val body = JSONObject()
+            .put("request_id", reqId)
+            .put("method", method)
+            .put("instrument", instrument)
+        return http.request("POST", "/marketplace/orders/$orderId/payments/start", token, body) { text ->
+            val obj = JSONObject(text)
+            DemoPaymentAttempt(
+                attemptId = obj.optString("attempt_id"),
+                method = obj.optString("method", method),
+                status = obj.optString("status", "awaiting_auth"),
+                nextStep = obj.optString("next_step", obj.optString("auth_step", "mpin")),
+                maskedInstrument = obj.optString("masked_instrument"),
+                transactionId = obj.optString("transaction_id"),
+                amount = obj.optDouble("amount", 0.0),
+            )
+        }
+    }
+
+    suspend fun authorizeDemoPayment(
+        token: String,
+        orderId: String,
+        attemptId: String,
+        step: String,
+        value: String = "",
+        userId: String = "",
+        password: String = "",
+    ): ApiResult<DemoPaymentAuthResult> {
+        val body = JSONObject().put("step", step)
+        if (step == "bank_login") {
+            body.put("user_id", userId.trim()).put("password", password)
+        } else {
+            body.put("value", value.trim())
+        }
+        return http.request("POST", "/marketplace/orders/$orderId/payments/$attemptId/authorize", token, body) { text ->
+            val obj = JSONObject(text)
+            val attObj = obj.optJSONObject("attempt") ?: JSONObject()
+            DemoPaymentAuthResult(
+                completed = obj.optBoolean("completed", false),
+                nextStep = obj.optString("next_step", attObj.optString("auth_step", "")),
+                paymentStatus = obj.optString("payment_status", "paid"),
+                paymentMethod = obj.optString("payment_method", attObj.optString("method", "")),
+                paymentReference = obj.optString("payment_reference", attObj.optString("transaction_id", "")),
+                paidAt = obj.optString("paid_at", ""),
+                amountPaid = obj.optDouble("amount_paid", attObj.optDouble("amount", 0.0)),
+                attempt = DemoPaymentAttempt(
+                    attemptId = attObj.optString("attempt_id", attemptId),
+                    method = attObj.optString("method"),
+                    status = attObj.optString("status"),
+                    nextStep = attObj.optString("auth_step"),
+                    maskedInstrument = attObj.optString("masked_instrument"),
+                    transactionId = attObj.optString("transaction_id"),
+                    amount = attObj.optDouble("amount", 0.0),
+                ),
+            )
+        }
+    }
+
+    suspend fun placeOrderReturning(
+        token: String,
+        listingId: String,
+        quantity: Int,
+        unit: String,
+        expectedUnitPrice: Double,
+        farmerName: String,
+        phone: String,
+        fulfilment: String,
+        address: String,
+        notes: String,
+        paymentOption: String,
+    ): ApiResult<MarketplaceOrder> {
+        val reqId = UUID.randomUUID().toString().replace("-", "")
+        val body = JSONObject()
+            .put("request_id", reqId)
+            .put("listing_id", listingId)
+            .put("quantity", quantity)
+            .put("unit", unit)
+            .put("expected_unit_price", expectedUnitPrice)
+            .put("farmer_name", farmerName.trim())
+            .put("phone", phone.trim())
+            .put("fulfilment", fulfilment)
+            .put("address", address.trim())
+            .put("notes", notes.trim())
+            .put("payment_option", paymentOption)
+        return http.request("POST", "/marketplace/orders", token, body) { text ->
+            val obj = JSONObject(text)
+            val id = obj.optString("id").ifBlank { reqId }
+            MarketplaceOrder(
+                id = id,
+                requestCode = obj.optString("req_id").ifBlank { "KN-REQ-${id.take(6).uppercase()}" },
+                farmerName = obj.optString("farmer_name", farmerName),
+                phone = obj.optString("phone", phone),
+                crop = obj.optString("crop"),
+                variety = obj.optString("variety"),
+                quantity = obj.optInt("quantity", quantity),
+                unit = obj.optString("unit", unit),
+                totalAmount = obj.optDouble("subtotal", expectedUnitPrice * quantity),
+                status = obj.optString("status", "requested"),
+                fulfilment = obj.optString("fulfilment", fulfilment),
+                paymentOption = obj.optString("payment_option", paymentOption),
+                nurseryUnread = 0,
+                createdAt = obj.optString("created_at"),
+                batchId = obj.optString("batch_id"),
+                listingId = obj.optString("listing_id", listingId),
+                plants = obj.optInt("plants", quantity),
+                unitPrice = obj.optDouble("unit_price", expectedUnitPrice),
+                address = obj.optString("address", address),
+                notes = obj.optString("notes", notes),
+                paymentStatus = obj.optString("payment_status", if (paymentOption == "online") "unpaid" else "pay_at_nursery"),
+                nurseryContact = obj.optString("nursery_contact"),
+                nurseryName = obj.optString("nursery_name"),
+            )
         }
     }
 

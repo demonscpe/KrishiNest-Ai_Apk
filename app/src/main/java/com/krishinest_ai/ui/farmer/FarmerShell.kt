@@ -207,6 +207,11 @@ fun FarmerShell(
                     onCreatePlantRequest = farmerVm::createPlantRequest,
                     onAddWishlist = farmerVm::addWishlist,
                     onDeleteWishlist = farmerVm::removeWishlist,
+                    onStartDemoPayment = farmerVm::startDemoPayment,
+                    onAuthorizeDemoPayment = farmerVm::authorizeDemoPayment,
+                    onSwitchToPayAtNursery = farmerVm::switchToPayAtNurserySuspending,
+                    onDownloadReceipt = farmerVm::downloadOrderReceiptPdf,
+                    onViewRequests = { currentTab = FarmerTab.REQUESTS },
                 )
 
                 FarmerTab.REQUESTS -> FarmerRequestsTab(
@@ -215,6 +220,9 @@ fun FarmerShell(
                     onPayOnline = { id, upi -> farmerVm.payOrderDemoUpi(id, upi) },
                     onPayOnlineFull = farmerVm::payOrderOnline,
                     onSwitchToPayAtNursery = farmerVm::switchToPayAtNursery,
+                    onStartDemoPayment = farmerVm::startDemoPayment,
+                    onAuthorizeDemoPayment = farmerVm::authorizeDemoPayment,
+                    onSwitchToPayAtNurserySuspending = farmerVm::switchToPayAtNurserySuspending,
                     onCancelOrder = farmerVm::cancelOrder,
                     onDownloadReceipt = farmerVm::downloadOrderReceiptPdf,
                     onDownloadInvoice = farmerVm::downloadOrderInvoicePdf,

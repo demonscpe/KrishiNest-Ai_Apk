@@ -172,8 +172,10 @@ fun OrderDetailScreen(
                     Text(order.requestCode, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Row {
-                    IconButton(onClick = { handlePdf(isInvoice = false, printDirect = true) }, enabled = !downloadingPdf) {
-                        Icon(Icons.Filled.Print, "Print receipt")
+                    if (st == "delivered") {
+                        IconButton(onClick = { handlePdf(isInvoice = false, printDirect = true) }, enabled = !downloadingPdf) {
+                            Icon(Icons.Filled.Print, "Print receipt")
+                        }
                     }
                     IconButton(onClick = onOpenChat) { Icon(Icons.AutoMirrored.Filled.Chat, "Open chat") }
                 }
@@ -415,21 +417,23 @@ fun OrderDetailScreen(
                 }
             }
 
-            // [9] Receipt & Invoice PDFs
-            item {
-                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Documents (PDF)", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(onClick = { handlePdf(isInvoice = false, printDirect = false) }, enabled = isOnline && !downloadingPdf, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Filled.PictureAsPdf, null, Modifier.size(16.dp)); Text(" Receipt")
-                            }
-                            OutlinedButton(
-                                onClick = { handlePdf(isInvoice = true, printDirect = false) },
-                                enabled = isOnline && !downloadingPdf && st != "requested",
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Filled.Share, null, Modifier.size(16.dp)); Text(" Invoice")
+            // [9] Receipt & Invoice PDFs (only available once Delivered)
+            if (st == "delivered") {
+                item {
+                    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Documents (PDF)", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(onClick = { handlePdf(isInvoice = false, printDirect = false) }, enabled = isOnline && !downloadingPdf, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Filled.PictureAsPdf, null, Modifier.size(16.dp)); Text(" Receipt")
+                                }
+                                OutlinedButton(
+                                    onClick = { handlePdf(isInvoice = true, printDirect = false) },
+                                    enabled = isOnline && !downloadingPdf,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Filled.Share, null, Modifier.size(16.dp)); Text(" Invoice")
+                                }
                             }
                         }
                     }

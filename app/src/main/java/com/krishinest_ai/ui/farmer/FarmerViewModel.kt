@@ -423,31 +423,68 @@ class FarmerViewModel(application: Application) : AndroidViewModel(application) 
         address: String,
         notes: String,
         paymentOption: String,
-        upiId: String,
+        upiId: String = "",
         onError: (String) -> Unit,
         onDone: (String) -> Unit,
+        onOrderCreated: ((MarketplaceOrder) -> Unit)? = null,
     ) {
         viewModelScope.launch {
             val token = resolveToken() ?: run { onError("Sign in required."); return@launch }
             val expectedPrice = if (unit == "tray") (listing.pricePerTray ?: listing.pricePerPlant) else listing.pricePerPlant
             when (
-                val res = farmerBackend.placeOrder(
+                val res = farmerBackend.placeOrderReturning(
                     token, listing.id, quantity, unit, expectedPrice,
                     farmerName, phone, fulfilment, address, notes, paymentOption,
                 )
             ) {
                 is ApiResult.Success -> {
-                    val orderId = res.data
-                    if (paymentOption == "online" && upiId.isNotBlank()) {
-                        farmerBackend.payOrderWithDemoUpi(token, orderId, upiId)
-                    }
-                    _state.value = _state.value.copy(actionMessage = "Order placed!")
+                    val created = res.data
+                    _state.value = _state.value.copy(
+                        actionMessage = if (paymentOption == "online") "Order created — complete payment to confirm." else "Order placed (Pay at nursery)!",
+                    )
                     refresh(silent = true)
-                    onDone(orderId)
+                    onOrderCreated?.invoke(created)
+                    onDone(created.id)
                 }
                 is ApiResult.Error -> onError(res.message)
             }
         }
+    }
+
+    suspend fun startDemoPayment(
+        orderId: String,
+        method: String,
+        instrument: org.json.JSONObject,
+    ): ApiResult<FarmerBackendService.DemoPaymentAttempt> {
+        val token = resolveToken() ?: return ApiResult.Error("Session expired — please sign in again.")
+        return farmerBackend.startDemoPayment(token, orderId, method, instrument)
+    }
+
+    suspend fun authorizeDemoPayment(
+        orderId: String,
+        attemptId: String,
+        step: String,
+        value: String = "",
+        userId: String = "",
+        password: String = "",
+    ): ApiResult<FarmerBackendService.DemoPaymentAuthResult> {
+        val token = resolveToken() ?: return ApiResult.Error("Session expired — please sign in again.")
+        val res = farmerBackend.authorizeDemoPayment(token, orderId, attemptId, step, value, userId, password)
+        if (res is ApiResult.Success && res.data.completed) {
+            _state.value = _state.value.copy(actionMessage = "Payment successful (${res.data.paymentReference})!")
+            refresh(silent = true)
+        }
+        return res
+    }
+
+    suspend fun switchToPayAtNurserySuspending(orderId: String): ApiResult<Unit> {
+        val token = resolveToken() ?: return ApiResult.Error("Session expired — please sign in again.")
+        val res = farmerBackend.switchOrderToPayAtNursery(token, orderId)
+        if (res is ApiResult.Success) {
+            _state.value = _state.value.copy(actionMessage = "Switched to Pay at Nursery.")
+            refresh(silent = true)
+        }
+        return res
     }
 
     fun payOrderDemoUpi(orderId: String, upiId: String, onDone: () -> Unit = {}) {
