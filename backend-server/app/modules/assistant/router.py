@@ -335,9 +335,9 @@ async def chat(request: Request, payload: ChatInput, principal: Annotated[Princi
         async with httpx.AsyncClient(timeout=60) as client:
             response = await client.post("https://openrouter.ai/api/v1/chat/completions", headers={"Authorization": f"Bearer {settings.openrouter_api_key}", "Content-Type": "application/json"}, json={"model": settings.openrouter_chat_model, "messages": messages, "max_tokens": 1000, "temperature": 0.2})
         if response.status_code == 429: raise AppError(503, "assistant_busy", "The assistant is busy. Try again later.")
-        if response.status_code == 404: raise AppError(502, "assistant_model_unavailable", "The configured model is unavailable. Check the OpenRouter model and privacy settings.")
-        if response.status_code in (401, 403): raise AppError(502, "assistant_auth", "OpenRouter rejected the API key or model access.")
-        if response.status_code == 402: raise AppError(502, "assistant_credits", "OpenRouter reports insufficient credits.")
+        if response.status_code == 404: raise AppError(502, "assistant_model_unavailable", "The configured AI model is unavailable. Check the assistant model settings.")
+        if response.status_code in (401, 403): raise AppError(502, "assistant_auth", "AI assistant service rejected authentication or model access.")
+        if response.status_code == 402: raise AppError(502, "assistant_credits", "AI assistant service reports insufficient quota.")
         if response.status_code >= 400: raise AppError(502, "assistant_provider_error", "The assistant service could not complete the request.")
         answer = response.json()["choices"][0]["message"]["content"]
         if not isinstance(answer, str) or not answer.strip(): raise ValueError("empty response")
@@ -460,9 +460,9 @@ async def speech(request: Request, payload: SpeechInput, principal: Annotated[Pr
         if response.status_code == 429:
             raise AppError(503, "speech_busy", "Cloud voice is busy. Please try again.")
         if response.status_code == 402:
-            raise AppError(502, "speech_credits", "OpenRouter could not provide free cloud voice for this account. Check its free-model settings and limits.")
+            raise AppError(502, "speech_credits", "Cloud voice quota reached for this account. Using device voice playback is recommended.")
         if response.status_code >= 400:
-            raise AppError(502, "speech_provider_error", "Cloud voice is unavailable. Check model access and OpenRouter settings.")
+            raise AppError(502, "speech_provider_error", "Cloud voice service is currently unavailable.")
         audio = response.content
         if not audio or len(audio) > 20 * 1024 * 1024 or not (audio.startswith(b"ID3") or (len(audio) >= 2 and audio[0] == 0xff and audio[1] & 0xe0 == 0xe0)):
             raise AppError(502, "speech_invalid_response", "Cloud voice returned invalid audio. Try again.")

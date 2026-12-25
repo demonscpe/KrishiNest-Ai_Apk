@@ -52,6 +52,8 @@ import androidx.compose.material.icons.filled.Umbrella
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -61,8 +63,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -70,6 +74,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -650,6 +655,9 @@ fun BatchToolsSheet(
     val isQualityMode = title.contains("Quality", ignoreCase = true)
     val isGrowthMode = title.contains("Growth", ignoreCase = true)
     val isScanQrMode = title.contains("Scan QR", ignoreCase = true)
+    val isPassportMode = !isQualityMode && !isGrowthMode && !isScanQrMode
+
+    var qualitySubTab by remember { mutableIntStateOf(0) } // 0 = New Check, 1 = History
 
     // Optional measurements for AI Quality check
     var trayNumText by remember { mutableStateOf("") }
@@ -660,11 +668,36 @@ fun BatchToolsSheet(
     var qrInput by remember { mutableStateOf("") }
     var verifiedPassport by remember { mutableStateOf<NurseryBackendService.PassportVerificationSummary?>(null) }
 
+    val selectedBatch = activeBatches.firstOrNull { it.id == selectedBatchId }
+
     LaunchedEffect(selectedBatchId, isQualityMode, isOnline) {
         if (isQualityMode && selectedBatchId.isNotBlank() && isOnline) {
             (onLoadQualityHistory(selectedBatchId) as? ApiResult.Success)?.data?.let {
                 qualityHistory = it
             }
+        }
+    }
+
+    // Automatically load AI Growth Forecast when opened in Growth mode or when switching active batch
+    LaunchedEffect(selectedBatchId, isGrowthMode, isOnline) {
+        if (isGrowthMode && selectedBatchId.isNotBlank() && isOnline) {
+            loading = true
+            error = null
+            when (val res = onFetchPrediction(selectedBatchId)) {
+                is ApiResult.Success -> predictionText = res.data
+                is ApiResult.Error -> error = res.message
+            }
+            loading = false
+        }
+    }
+
+    // Automatically load existing passport in Passport mode when switching batch
+    LaunchedEffect(selectedBatchId, isPassportMode, isOnline) {
+        if (isPassportMode && selectedBatchId.isNotBlank() && isOnline) {
+            loading = true
+            error = null
+            passport = (onFetchPassport(selectedBatchId, false) as? ApiResult.Success)?.data
+            loading = false
         }
     }
 
@@ -711,244 +744,514 @@ fun BatchToolsSheet(
         if (bmp != null) scope.launch { submitQualityDataUri(ImageDataUriHelper.bitmapToCompressedJpegDataUri(bmp)) }
     }
 
+    val headerTitle = when {
+        isQualityMode -> "Plant Quality Assessment"
+        isGrowthMode -> "AI Growth Forecast"
+        isScanQrMode -> "Scan & Verify QR"
+        else -> "Digital Plant Passports"
+    }
+    val headerSubtitle = when {
+        isQualityMode -> "AI tray canopy grading & saved batch quality checks"
+        isGrowthMode -> "Predicted ready date, confidence window & cycle factors"
+        isScanQrMode -> "Verify tray codes or cryptographic plant passport chains"
+        else -> "Issue & share traceable QR passports for active batches"
+    }
+
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Icon(
                     imageVector = when {
                         isQualityMode -> Icons.Filled.AutoAwesome
                         isGrowthMode -> Icons.AutoMirrored.Filled.TrendingUp
-                        else -> Icons.Filled.QrCodeScanner
+                        isScanQrMode -> Icons.Filled.QrCodeScanner
+                        else -> Icons.Filled.QrCode2
                     },
                     contentDescription = null,
                     tint = colors.primary,
+                    modifier = Modifier.size(24.dp),
                 )
-                Text(title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(headerTitle, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                    Text(headerSubtitle, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                }
             }
 
-            if (isScanQrMode) {
-                Text(
-                    text = "Paste or enter a scanned Tray QR, Batch code, or Plant Passport token/link to verify provenance.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-                AppTextField(
-                    value = qrInput,
-                    onValueChange = {
-                        qrInput = it
-                        verifiedPassport = null
-                        error = null
-                    },
-                    label = "Tray QR (krishinest://tray/…), Batch code, or Passport token",
-                    imeAction = ImeAction.Search,
-                )
-                val q = qrInput.trim().lowercase()
-                val matchedBatch = remember(q, batches) {
-                    if (q.isBlank()) null
-                    else batches.firstOrNull { b ->
-                        val idLow = b.id.lowercase()
-                        val nameLow = b.batchName.lowercase()
-                        (idLow.isNotBlank() && (idLow.contains(q) || q.contains(idLow))) ||
-                            (nameLow.isNotBlank() && (nameLow.contains(q) || q.contains(nameLow))) ||
-                            b.crop.lowercase() == q
-                    }
+            if (isQualityMode && activeBatches.isNotEmpty()) {
+                PrimaryTabRow(selectedTabIndex = qualitySubTab) {
+                    Tab(selected = qualitySubTab == 0, onClick = { qualitySubTab = 0 }, text = { Text("New Check", maxLines = 1) })
+                    Tab(selected = qualitySubTab == 1, onClick = { qualitySubTab = 1 }, text = { Text("History (${qualityHistory.size})", maxLines = 1) })
                 }
-                if (matchedBatch != null) {
-                    Surface(color = colors.primaryContainer, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Matched Nursery Batch", style = MaterialTheme.typography.labelSmall, color = colors.primary)
-                            Text("${matchedBatch.crop} (${matchedBatch.variety})", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                            Text("${matchedBatch.shedName} / ${matchedBatch.section} · ${matchedBatch.plantCount} plants · ${matchedBatch.growthStage}", style = MaterialTheme.typography.bodySmall)
-                            PrimaryButton(
-                                text = "Open in Batches",
-                                onClick = {
-                                    onDismiss()
-                                    onOpenBatch(matchedBatch)
-                                },
-                            )
-                        }
-                    }
-                }
-                Button(
-                    enabled = isOnline && !loading && qrInput.trim().length >= 8,
-                    onClick = {
-                        scope.launch {
-                            loading = true
-                            error = null
-                            verifiedPassport = null
-                            when (val res = onVerifyPassport(qrInput)) {
-                                is ApiResult.Success -> verifiedPassport = res.data
-                                is ApiResult.Error -> error = res.message
-                            }
-                            loading = false
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) {
-                    Icon(Icons.Filled.CheckCircle, null, modifier = Modifier.size(18.dp))
-                    Text("  Verify Plant Passport Chain")
-                }
+            }
 
-                verifiedPassport?.let { vp ->
-                    Surface(
-                        color = if (vp.valid) AccentGreen.copy(alpha = 0.16f) else colors.errorContainer,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, if (vp.valid) AccentGreen else colors.error),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // ─────────────────────────────────────────────────────
+                // DEDICATED MODE 1: SCAN & VERIFY QR
+                // ─────────────────────────────────────────────────────
+                if (isScanQrMode) {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = colors.surface),
+                        border = BorderStroke(1.dp, colors.outlineVariant),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Verify Tray Code or Passport Token", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = colors.primary)
                             Text(
-                                text = if (vp.valid) "VERIFIED PASSPORT · ${vp.grade}" else "CHECK FAILED / REVOKED",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (vp.valid) colors.primary else colors.error,
+                                text = "Enter a tray QR link, batch code, crop name, or plant passport token.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
                             )
-                            Text("${vp.crop} (${vp.variety}) · ${vp.plantCount} plants · ${vp.growthStage}", style = MaterialTheme.typography.bodySmall)
-                            Text("Nursery: ${vp.nurseryName}", style = MaterialTheme.typography.bodySmall)
-                            Text(vp.chainStatus, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            AppTextField(
+                                value = qrInput,
+                                onValueChange = {
+                                    qrInput = it
+                                    verifiedPassport = null
+                                    error = null
+                                },
+                                label = "Tray QR, batch code, or passport token",
+                                imeAction = ImeAction.Search,
+                            )
+                            Button(
+                                enabled = isOnline && !loading && qrInput.trim().length >= 8,
+                                onClick = {
+                                    scope.launch {
+                                        loading = true
+                                        error = null
+                                        verifiedPassport = null
+                                        when (val res = onVerifyPassport(qrInput)) {
+                                            is ApiResult.Success -> verifiedPassport = res.data
+                                            is ApiResult.Error -> error = res.message
+                                        }
+                                        loading = false
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            ) {
+                                Icon(Icons.Filled.CheckCircle, null, modifier = Modifier.size(18.dp))
+                                Text("  Verify Passport Hash Chain", fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
-                }
-                HorizontalDivider(color = colors.outlineVariant)
-            }
 
-            if (activeBatches.isEmpty()) {
-                Text(
-                    text = "Create an active batch first to use passports, AI tray quality grading, and ready-date predictions.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 12.dp),
-                )
-            } else {
-                Text("Select active batch", style = MaterialTheme.typography.labelLarge)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    activeBatches.forEach { b ->
-                        FilterChip(
-                            selected = selectedBatchId == b.id,
-                            onClick = {
-                                selectedBatchId = b.id
-                                passport = null
-                                predictionText = null
-                                qualityResult = null
-                                error = null
-                            },
-                            label = {
-                                Text(b.batchName.ifBlank { "${b.crop} (${b.plantCount})" })
-                            },
-                        )
+                    val q = qrInput.trim().lowercase()
+                    val matchedBatch = remember(q, batches) {
+                        if (q.isBlank()) null
+                        else batches.firstOrNull { b ->
+                            val idLow = b.id.lowercase()
+                            val nameLow = b.batchName.lowercase()
+                            (idLow.isNotBlank() && (idLow.contains(q) || q.contains(idLow))) ||
+                                (nameLow.isNotBlank() && (nameLow.contains(q) || q.contains(nameLow))) ||
+                                b.crop.lowercase() == q
+                        }
                     }
-                }
-
-                if (isQualityMode) {
-                    Text(
-                        text = "Optional sampled tray measurements (helps ground the AI vision check):",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AppTextField(
-                            value = trayNumText,
-                            onValueChange = { trayNumText = it.filter(Char::isDigit) },
-                            label = "Tray #",
-                            keyboardType = KeyboardType.Number,
-                            modifier = Modifier.weight(1f),
-                        )
-                        AppTextField(
-                            value = heightCmText,
-                            onValueChange = { heightCmText = it },
-                            label = "Height cm",
-                            keyboardType = KeyboardType.Decimal,
-                            modifier = Modifier.weight(1f),
-                        )
-                        AppTextField(
-                            value = leafCountText,
-                            onValueChange = { leafCountText = it.filter(Char::isDigit) },
-                            label = "Leaves",
-                            keyboardType = KeyboardType.Number,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            enabled = isOnline && !loading && selectedBatchId.isNotBlank(),
-                            onClick = {
-                                val err = ImageDataUriHelper.launchResilientImagePicker(
-                                    visualMediaLauncher = qualityVisualLauncher,
-                                    getContentLauncher = qualityContentLauncher,
-                                    openDocumentLauncher = qualityDocLauncher,
-                                    cameraLauncher = qualityCameraLauncher,
+                    if (matchedBatch != null) {
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = colors.primaryContainer),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Matched Nursery Batch", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                                Text("${matchedBatch.crop} (${matchedBatch.variety})", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                Text("${matchedBatch.shedName} / ${matchedBatch.section} · ${matchedBatch.plantCount} plants · ${matchedBatch.growthStage}", style = MaterialTheme.typography.bodySmall)
+                                PrimaryButton(
+                                    text = "Open in Batches",
+                                    onClick = {
+                                        onDismiss()
+                                        onOpenBatch(matchedBatch)
+                                    },
                                 )
-                                if (err != null) error = err
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        ) {
-                            Icon(Icons.Filled.AddAPhoto, null, modifier = Modifier.size(18.dp))
-                            Text("  Gallery Photo")
-                        }
-                        OutlinedButton(
-                            enabled = isOnline && !loading && selectedBatchId.isNotBlank(),
-                            onClick = {
-                                runCatching { qualityCameraLauncher.launch(null) }.onFailure {
-                                    error = "Camera is unavailable on this device."
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        ) {
-                            Icon(Icons.Filled.CameraAlt, null, modifier = Modifier.size(18.dp))
-                            Text("  Camera")
+                            }
                         }
                     }
-                }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                loading = true
-                                error = null
-                                when (val res = onFetchPassport(selectedBatchId, true)) {
-                                    is ApiResult.Success -> passport = res.data
-                                    is ApiResult.Error -> error = res.message
-                                }
-                                loading = false
+                    verifiedPassport?.let { vp ->
+                        Surface(
+                            color = if (vp.valid) AccentGreen.copy(alpha = 0.16f) else colors.errorContainer,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, if (vp.valid) AccentGreen else colors.error),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = if (vp.valid) "VERIFIED PASSPORT · ${vp.grade}" else "CHECK FAILED / REVOKED",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (vp.valid) colors.primary else colors.error,
+                                )
+                                Text("${vp.crop} (${vp.variety}) · ${vp.plantCount} plants · ${vp.growthStage}", style = MaterialTheme.typography.bodySmall)
+                                Text("Nursery: ${vp.nurseryName}", style = MaterialTheme.typography.bodySmall)
+                                Text(vp.chainStatus, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                             }
-                        },
-                        enabled = isOnline && !loading && selectedBatchId.isNotBlank(),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    ) {
-                        Icon(Icons.Filled.QrCode2, null, modifier = Modifier.size(18.dp))
-                        Text("  Passport QR")
+                        }
                     }
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                loading = true
-                                error = null
-                                when (val res = onFetchPrediction(selectedBatchId)) {
-                                    is ApiResult.Success -> predictionText = res.data
-                                    is ApiResult.Error -> error = res.message
-                                }
-                                loading = false
-                            }
-                        },
-                        enabled = isOnline && !loading && selectedBatchId.isNotBlank(),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                } else if (activeBatches.isEmpty()) {
+                    Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "No active batches yet. Create a seedling batch first to use ${headerTitle.lowercase()}.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
+                } else {
+                    // Shared clean Active Batch selector card for Quality, Growth & Passports
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = colors.surface),
+                        border = BorderStroke(1.dp, colors.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(Icons.Filled.AutoAwesome, null, modifier = Modifier.size(18.dp))
-                        Text("  AI Forecast")
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("1. Active Batch", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                activeBatches.forEach { b ->
+                                    FilterChip(
+                                        selected = selectedBatchId == b.id,
+                                        onClick = {
+                                            selectedBatchId = b.id
+                                            passport = null
+                                            predictionText = null
+                                            qualityResult = null
+                                            error = null
+                                        },
+                                        label = { Text(b.batchName.ifBlank { "${b.crop} (${b.plantCount})" }, maxLines = 1) },
+                                    )
+                                }
+                            }
+                            selectedBatch?.let { sb ->
+                                Surface(color = colors.primaryContainer.copy(alpha = 0.55f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = "${sb.crop}${if (sb.variety.isNotBlank()) " · ${sb.variety}" else ""}  |  Stage: ${sb.growthStage.replaceFirstChar(Char::uppercase)}  |  ${sb.plantCount} plants" +
+                                            (sb.sowingDate?.let { "  |  Sown $it" }.orEmpty()),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // ─────────────────────────────────────────────────────
+                    // DEDICATED MODE 2: PLANT QUALITY ASSESSMENT
+                    // ─────────────────────────────────────────────────────
+                    if (isQualityMode) {
+                        if (qualitySubTab == 0) {
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = colors.surface),
+                                border = BorderStroke(1.dp, colors.outlineVariant),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("2. Sampled Tray Measurements (Optional)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                                    Text(
+                                        text = "Add optional physical readings from one tray to ground the AI check.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        AppTextField(
+                                            value = trayNumText,
+                                            onValueChange = { trayNumText = it.filter(Char::isDigit) },
+                                            label = "Tray number",
+                                            keyboardType = KeyboardType.Number,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        AppTextField(
+                                            value = heightCmText,
+                                            onValueChange = { heightCmText = it },
+                                            label = "Height (cm)",
+                                            keyboardType = KeyboardType.Decimal,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    AppTextField(
+                                        value = leafCountText,
+                                        onValueChange = { leafCountText = it.filter(Char::isDigit) },
+                                        label = "True leaf count (optional)",
+                                        keyboardType = KeyboardType.Number,
+                                        imeAction = ImeAction.Done,
+                                    )
+                                }
+                            }
+
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = colors.surface),
+                                border = BorderStroke(1.dp, colors.outlineVariant),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("3. Grade Tray Photo", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                                    Text(
+                                        text = "Center one pro-tray in natural daylight for canopy vigour & uniformity analysis.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Button(
+                                            enabled = isOnline && !loading && selectedBatchId.isNotBlank(),
+                                            onClick = {
+                                                val err = ImageDataUriHelper.launchResilientImagePicker(
+                                                    visualMediaLauncher = qualityVisualLauncher,
+                                                    getContentLauncher = qualityContentLauncher,
+                                                    openDocumentLauncher = qualityDocLauncher,
+                                                    cameraLauncher = qualityCameraLauncher,
+                                                )
+                                                if (err != null) error = err
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                                        ) {
+                                            Icon(Icons.Filled.AddAPhoto, null, modifier = Modifier.size(18.dp))
+                                            Text("  Gallery", fontWeight = FontWeight.Bold)
+                                        }
+                                        OutlinedButton(
+                                            enabled = isOnline && !loading && selectedBatchId.isNotBlank(),
+                                            onClick = {
+                                                runCatching { qualityCameraLauncher.launch(null) }.onFailure {
+                                                    error = "Camera is unavailable on this device."
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                                        ) {
+                                            Icon(Icons.Filled.CameraAlt, null, modifier = Modifier.size(18.dp))
+                                            Text("  Camera", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+
+                            qualityResult?.let { qr ->
+                                Card(
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = colors.primaryContainer),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Text(qr.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary, modifier = Modifier.weight(1f))
+                                            if (qr.saved) {
+                                                Surface(color = AccentGreen.copy(alpha = 0.2f), shape = RoundedCornerShape(8.dp)) {
+                                                    Text("Saved", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = colors.primary, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                                                }
+                                            }
+                                        }
+                                        Surface(color = colors.surface.copy(alpha = 0.85f), shape = RoundedCornerShape(8.dp)) {
+                                            Text(
+                                                text = "${qr.classifierLabel} · ${qr.classifierConfidencePct}% confidence",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = colors.primary,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            )
+                                        }
+                                        Text(qr.assessment, style = MaterialTheme.typography.bodyMedium, color = colors.onPrimaryContainer)
+                                        if (qr.observations.isNotEmpty()) {
+                                            Surface(color = colors.surface.copy(alpha = 0.85f), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Text("Visible Observations", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                                                    qr.observations.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                                                }
+                                            }
+                                        }
+                                        if (qr.nextSteps.isNotEmpty()) {
+                                            Surface(color = colors.surface.copy(alpha = 0.85f), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Text("Recommended Manual Checks", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                                                    qr.nextSteps.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                                                }
+                                            }
+                                        }
+                                        if (qr.uncertainty.isNotBlank()) {
+                                            Text("Advisory note: ${qr.uncertainty}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            if (qualityHistory.isEmpty()) {
+                                Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = "No saved quality checks for this batch yet. Switch to 'New Check' to grade a tray photo.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                        modifier = Modifier.padding(16.dp),
+                                    )
+                                }
+                            } else {
+                                qualityHistory.forEach { item ->
+                                    Card(
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = CardDefaults.cardColors(containerColor = colors.surface),
+                                        border = BorderStroke(1.dp, colors.outlineVariant),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                                Text(item.grade, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = colors.primary, modifier = Modifier.weight(1f))
+                                                Surface(color = AccentGreen.copy(alpha = 0.16f), shape = RoundedCornerShape(8.dp)) {
+                                                    Text("${item.score.toInt()}%", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = colors.primary, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                                                }
+                                            }
+                                            if (item.createdAt.isNotBlank()) {
+                                                Text("Recorded on ${item.createdAt.take(10)}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                            }
+                                            if (item.summary.isNotBlank()) {
+                                                Text(item.summary, style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ─────────────────────────────────────────────────────
+                    // DEDICATED MODE 3: AI GROWTH FORECAST
+                    // ─────────────────────────────────────────────────────
+                    if (isGrowthMode) {
+                        predictionText?.let { pred ->
+                            val lines = pred.lines().map { it.trim() }.filter { it.isNotBlank() }
+                            val readyLine = lines.firstOrNull { it.startsWith("Predicted ready date:", true) }
+                                ?.substringAfter(":")?.trim().orEmpty()
+                            val daysLine = lines.firstOrNull { it.startsWith("Estimated days left:", true) }
+                                ?.substringAfter(":")?.trim().orEmpty()
+                            val confLine = lines.firstOrNull { it.startsWith("Confidence:", true) }
+                                ?.substringAfter(":")?.trim().orEmpty()
+                            val factorBullets = lines.filter { it.startsWith("•") }
+
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = colors.primaryContainer),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Ready-Date Projection", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                                        if (confLine.isNotBlank()) {
+                                            Surface(color = colors.surface, shape = RoundedCornerShape(8.dp)) {
+                                                Text(
+                                                    text = "$confLine confidence",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = colors.primary,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (daysLine.isNotBlank()) {
+                                        Text(daysLine, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = colors.onPrimaryContainer)
+                                    }
+                                    if (readyLine.isNotBlank()) {
+                                        Text("Target window: $readyLine", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = colors.onPrimaryContainer)
+                                    }
+                                    if (factorBullets.isNotEmpty()) {
+                                        Surface(color = colors.surface.copy(alpha = 0.85f), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text("Cycle Factors", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                                                factorBullets.forEach { b ->
+                                                    Text(b, style = MaterialTheme.typography.bodySmall)
+                                                }
+                                            }
+                                        }
+                                    } else if (readyLine.isBlank()) {
+                                        Text(pred, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    loading = true
+                                    error = null
+                                    when (val res = onFetchPrediction(selectedBatchId)) {
+                                        is ApiResult.Success -> predictionText = res.data
+                                        is ApiResult.Error -> error = res.message
+                                    }
+                                    loading = false
+                                }
+                            },
+                            enabled = isOnline && !loading && selectedBatchId.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.TrendingUp, null, modifier = Modifier.size(18.dp))
+                            Text("  Refresh Growth Forecast", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    // ─────────────────────────────────────────────────────
+                    // DEDICATED MODE 4: DIGITAL PLANT PASSPORTS
+                    // ─────────────────────────────────────────────────────
+                    if (isPassportMode) {
+                        passport?.let { p ->
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = colors.primaryContainer),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Active Digital Plant Passport · ${p.grade}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                                    Text("${p.crop} (${p.variety}) · ${p.plantCount} plants · ${p.growthStage}", style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer)
+                                    Surface(color = colors.surface.copy(alpha = 0.85f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Text("Token: ${p.token}", style = MaterialTheme.typography.labelSmall, color = colors.primary, modifier = Modifier.padding(10.dp))
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val share = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_TEXT, "KrishiNest Digital Plant Passport (${p.grade}) for ${p.crop}: ${p.token}")
+                                            }
+                                            runCatching { context.startActivity(Intent.createChooser(share, "Share passport")) }
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                                    ) {
+                                        Icon(Icons.Filled.Share, null, modifier = Modifier.size(16.dp))
+                                        Text("  Share Passport Token")
+                                    }
+                                }
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    loading = true
+                                    error = null
+                                    when (val res = onFetchPassport(selectedBatchId, true)) {
+                                        is ApiResult.Success -> passport = res.data
+                                        is ApiResult.Error -> error = res.message
+                                    }
+                                    loading = false
+                                }
+                            },
+                            enabled = isOnline && !loading && selectedBatchId.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        ) {
+                            Icon(Icons.Filled.QrCode2, null, modifier = Modifier.size(18.dp))
+                            Text(if (passport == null) "  Issue Digital Plant Passport" else "  Refresh / Rotate Passport", fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
 
@@ -958,100 +1261,12 @@ fun BatchToolsSheet(
                     }
                 }
 
-                error?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error)
-                }
-
-                qualityResult?.let { qr ->
-                    Surface(
-                        color = colors.primaryContainer,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(qr.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = colors.primary)
-                            Text(
-                                "${qr.classifierLabel} (${qr.classifierConfidencePct}% confidence)" +
-                                    if (qr.saved) " · Saved to batch history" else "",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AccentGreen,
-                            )
-                            Text(qr.assessment, style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer)
-                            if (qr.observations.isNotEmpty()) {
-                                Text("Observations", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
-                                qr.observations.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
-                            }
-                            if (qr.nextSteps.isNotEmpty()) {
-                                Text("Recommended checks", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
-                                qr.nextSteps.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
-                            }
-                            if (qr.uncertainty.isNotBlank()) {
-                                Text("Note: ${qr.uncertainty}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-
-                passport?.let { p ->
-                    Surface(
-                        color = colors.primaryContainer,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Digital Plant Passport · ${p.grade}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = colors.onPrimaryContainer)
-                            Text("${p.crop} (${p.variety}) · ${p.plantCount} plants · ${p.growthStage}", style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer)
-                            Text("Token: ${p.token}", style = MaterialTheme.typography.labelSmall, color = colors.primary)
-                            TextButton(
-                                onClick = {
-                                    val share = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, "KrishiNest Digital Plant Passport (${p.grade}) for ${p.crop}: ${p.token}")
-                                    }
-                                    runCatching { context.startActivity(Intent.createChooser(share, "Share passport")) }
-                                },
-                            ) {
-                                Icon(Icons.Filled.Share, null, modifier = Modifier.size(16.dp))
-                                Text("  Share passport token")
-                            }
-                        }
-                    }
-                }
-
-                predictionText?.let { pred ->
-                    Surface(
-                        color = colors.surfaceVariant,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, colors.outlineVariant),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(pred, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface, modifier = Modifier.padding(14.dp))
-                    }
-                }
-
-                if (isQualityMode && qualityHistory.isNotEmpty()) {
-                    HorizontalDivider(color = colors.outlineVariant)
-                    Text("Saved quality checks (${qualityHistory.size})", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                    qualityHistory.take(5).forEach { item ->
-                        Surface(
-                            color = colors.surfaceVariant,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    text = "${item.grade} (${item.score.toInt()}%) · ${item.createdAt.take(10)}",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                )
-                                if (item.summary.isNotBlank()) {
-                                    Text(item.summary, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                                }
-                            }
-                        }
+                error?.let { err ->
+                    Surface(color = colors.errorContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = colors.onErrorContainer, modifier = Modifier.padding(12.dp))
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
         }
     }
 }

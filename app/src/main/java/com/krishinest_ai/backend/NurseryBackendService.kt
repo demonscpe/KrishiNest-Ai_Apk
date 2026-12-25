@@ -715,6 +715,45 @@ class NurseryBackendService(
     suspend fun deleteSeedLot(token: String, lotId: String, revision: Int): ApiResult<Unit> =
         http.request("DELETE", "/nursery/seeds/$lotId?revision=${revision.coerceAtLeast(1)}", token) { _ -> }
 
+    /** Updates an existing seed lot's quantity via PUT /nursery/seeds/{id} (SeedLotUpdate schema). */
+    suspend fun updateSeedLotQuantity(
+        token: String,
+        lot: SeedLot,
+        newQuantity: Double,
+    ): ApiResult<Unit> {
+        val validCategory = if (lot.category in ALLOWED_SEED_CATEGORIES) lot.category else "vegetable"
+        val safeUnit = if (lot.unit == "kg") "kg" else "seeds"
+        val cleanQty = if (safeUnit == "seeds") newQuantity.coerceAtLeast(0.0).toInt().toDouble() else newQuantity.coerceAtLeast(0.0)
+        val safeGrade = if (lot.grade in listOf("A", "B", "C")) lot.grade else "ungraded"
+        val body = JSONObject()
+            .put("crop", lot.crop.trim().take(100))
+            .put("variety", lot.variety.trim().ifBlank { "Standard" }.take(100))
+            .put("category", validCategory)
+            .put("quantity", cleanQty)
+            .put("unit", safeUnit)
+            .put("supplier", lot.supplier.trim().take(150))
+            .put("lot_number", lot.lotNumber.trim().take(100))
+            .put("revision", lot.revision.coerceAtLeast(1))
+        if (lot.lowStockThreshold != null && lot.lowStockThreshold >= 0) {
+            body.put(
+                "low_stock_threshold",
+                if (safeUnit == "seeds") lot.lowStockThreshold.toInt().toDouble() else lot.lowStockThreshold,
+            )
+        }
+        if (lot.germinationRate != null && lot.germinationRate in 0.0..100.0) {
+            body.put("germination_rate", lot.germinationRate)
+        }
+        val cleanExpiry = lot.expiryDate?.trim()?.takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
+        if (cleanExpiry != null) body.put("expiry_date", cleanExpiry)
+        if (safeGrade != "ungraded") {
+            val todayIso = java.time.LocalDate.now().toString()
+            body.put("grade", safeGrade)
+                .put("grade_checked_on", todayIso)
+                .put("grade_notes", "Quantity updated on $todayIso")
+        }
+        return http.request("PUT", "/nursery/seeds/${lot.id}", token, body) { _ -> }
+    }
+
     suspend fun listIssues(token: String): ApiResult<List<NurseryIssue>> =
         http.request("GET", "/nursery/issues", token) { text ->
             val arr = BackendHttpClient.parseArray(text)
@@ -1069,6 +1108,7 @@ class NurseryBackendService(
         val actionType: String?,
         val payloadJson: String?,
         val summary: String,
+        val detailLines: List<String> = emptyList(),
     )
 
     /** Calls POST /api/v1/nursery-assistant with conversation history and citations. */
@@ -1142,13 +1182,43 @@ class NurseryBackendService(
             val actionType = actionObj?.optString("type")?.takeIf { it.isNotBlank() && it != "null" }
             val payloadObj = actionObj?.optJSONObject("payload")
             val summary = summarizePreparedAction(actionType, payloadObj)
+            val details = buildPreparedActionDetails(actionType, payloadObj)
             PreparedAssistantAction(
                 answer = obj.optString("answer").ifBlank { "Ready to proceed." },
                 actionType = actionType,
                 payloadJson = payloadObj?.toString(),
                 summary = summary,
+                detailLines = details,
             )
         }
+    }
+
+    private fun buildPreparedActionDetails(actionType: String?, payload: JSONObject?): List<String> {
+        if (actionType.isNullOrBlank() || payload == null) return emptyList()
+        val rec = payload.optJSONObject("record") ?: payload
+        return buildList {
+            fun addIfPresent(label: String, key: String) {
+                if (rec.has(key) && !rec.isNull(key)) {
+                    val v = rec.optString(key).trim()
+                    if (v.isNotBlank() && v != "null") add("$label: $v")
+                }
+            }
+            addIfPresent("Name", "name")
+            addIfPresent("Type", "structure_type")
+            addIfPresent("Capacity", "capacity")
+            addIfPresent("Crop", "crop")
+            addIfPresent("Variety", "variety")
+            addIfPresent("Plants", "plant_count")
+            addIfPresent("Seeds sown", "seed_quantity")
+            addIfPresent("Stage", "growth_stage")
+            addIfPresent("Section", "section")
+            addIfPresent("Quantity", "quantity")
+            addIfPresent("Unit", "unit")
+            addIfPresent("Price / plant", "price_per_plant")
+            addIfPresent("Minimum plants", "minimum_plants")
+            addIfPresent("Customer", "customer_name")
+            addIfPresent("Issue", "title")
+        }.take(6)
     }
 
     private fun summarizePreparedAction(actionType: String?, payload: JSONObject?): String {
@@ -1697,6 +1767,230 @@ class NurseryBackendService(
             )
         }
 
+    data class SchemeApplicationItem(
+        val id: String,
+        val schemeId: String,
+        val schemeName: String,
+        val referenceNumber: String,
+        val status: String,
+        val deadlineDate: String? = null,
+        val notes: String = "",
+        val createdAt: String = "",
+    )
+
+    suspend fun downloadSchemeReadinessPdf(token: String): ApiResult<ByteArray> =
+        http.requestBytes("/schemes/readiness.pdf", token, accept = "application/pdf")
+
+    suspend fun listSchemeApplications(token: String): ApiResult<List<SchemeApplicationItem>> =
+        http.request("GET", "/schemes/applications", token) { text ->
+            val arr = BackendHttpClient.parseArray(text)
+            List(arr.length()) { i ->
+                val a = arr.getJSONObject(i)
+                SchemeApplicationItem(
+                    id = a.optString("id"),
+                    schemeId = a.optString("scheme_id"),
+                    schemeName = a.optString("scheme_name"),
+                    referenceNumber = a.optString("reference_number"),
+                    status = a.optString("status", "submitted"),
+                    deadlineDate = a.optString("deadline_date").takeIf { it.isNotBlank() && it != "null" },
+                    notes = a.optString("notes").takeUnless { it == "null" }.orEmpty(),
+                    createdAt = a.optString("created_at"),
+                )
+            }
+        }
+
+    suspend fun createSchemeApplication(
+        token: String,
+        schemeId: String,
+        schemeName: String,
+        referenceNumber: String,
+        status: String = "submitted",
+        deadlineDate: String? = null,
+        notes: String = "",
+    ): ApiResult<SchemeApplicationItem> {
+        val body = JSONObject()
+            .put("scheme_id", schemeId.trim().take(60))
+            .put("scheme_name", schemeName.trim().take(180))
+            .put("reference_number", referenceNumber.trim().take(80))
+            .put("status", status)
+            .put("notes", notes.trim().take(600))
+        val cleanDeadline = deadlineDate?.trim()?.takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
+        if (cleanDeadline != null) body.put("deadline_date", cleanDeadline)
+        return http.request("POST", "/schemes/applications", token, body) { text ->
+            val a = JSONObject(text)
+            SchemeApplicationItem(
+                id = a.optString("id"),
+                schemeId = a.optString("scheme_id", schemeId),
+                schemeName = a.optString("scheme_name", schemeName),
+                referenceNumber = a.optString("reference_number", referenceNumber),
+                status = a.optString("status", status),
+                deadlineDate = a.optString("deadline_date").takeIf { it.isNotBlank() && it != "null" },
+                notes = a.optString("notes").takeUnless { it == "null" }.orEmpty(),
+                createdAt = a.optString("created_at"),
+            )
+        }
+    }
+
+    data class DailyWeatherForecast(
+        val dateIso: String,
+        val dayLabel: String,
+        val minTempC: Int,
+        val maxTempC: Int,
+        val rainChancePct: Int,
+        val rainMm: Double,
+        val et0Mm: Double,
+    )
+
+    data class DetailedWeatherReport(
+        val tempC: Int,
+        val humidityPct: Int,
+        val windKph: Int,
+        val rainChancePct: Int,
+        val rainTimeLabel: String,
+        val todayEt0Mm: Double,
+        val conditionLabel: String,
+        val horticultureTip: String,
+        val polyhouseAdvice: List<String>,
+        val daily: List<DailyWeatherForecast>,
+    )
+
+    /** Rich 7-day Open-Meteo horticulture microclimate forecast (temp, humidity, wind, FAO ET0, daily rain). */
+    suspend fun fetchDetailedWeather(lat: Double?, lng: Double?): ApiResult<DetailedWeatherReport> =
+        withContext(Dispatchers.IO) {
+            if (lat == null || lng == null) {
+                return@withContext ApiResult.Error("Select or search a nursery location to load live 7-day weather.")
+            }
+            var conn: HttpURLConnection? = null
+            try {
+                val url = URL(
+                    "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lng" +
+                        "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code" +
+                        "&hourly=precipitation_probability" +
+                        "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,et0_fao_evapotranspiration" +
+                        "&forecast_days=7&timezone=auto",
+                )
+                conn = (url.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 7_000
+                    readTimeout = 8_000
+                    requestMethod = "GET"
+                    setRequestProperty("User-Agent", "KrishiNestAI-Android/1.0")
+                }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    return@withContext ApiResult.Error("Weather service returned HTTP $code.")
+                }
+                val text = conn.inputStream.bufferedReader().use { it.readText() }
+                val json = JSONObject(text)
+                val curr = json.optJSONObject("current")
+                val temp = curr?.optDouble("temperature_2m", 30.0)?.let { kotlin.math.round(it).toInt() } ?: 30
+                val humidity = curr?.optInt("relative_humidity_2m", 58) ?: 58
+                val wind = curr?.optDouble("wind_speed_10m", 10.0)?.let { kotlin.math.round(it).toInt() } ?: 10
+                val wCode = curr?.optInt("weather_code", 0) ?: 0
+
+                val hourly = json.optJSONObject("hourly")
+                val rainArr = hourly?.optJSONArray("precipitation_probability")
+                val timeArr = hourly?.optJSONArray("time")
+                var maxRain24h = 0
+                var peakTimeIso = ""
+                if (rainArr != null) {
+                    for (i in 0 until minOf(rainArr.length(), 24)) {
+                        val v = rainArr.optInt(i, 0)
+                        if (v > maxRain24h) {
+                            maxRain24h = v
+                            peakTimeIso = timeArr?.optString(i).orEmpty()
+                        }
+                    }
+                }
+
+                val dailyObj = json.optJSONObject("daily")
+                val dTimes = dailyObj?.optJSONArray("time") ?: JSONArray()
+                val dMax = dailyObj?.optJSONArray("temperature_2m_max") ?: JSONArray()
+                val dMin = dailyObj?.optJSONArray("temperature_2m_min") ?: JSONArray()
+                val dProb = dailyObj?.optJSONArray("precipitation_probability_max") ?: JSONArray()
+                val dSum = dailyObj?.optJSONArray("precipitation_sum") ?: JSONArray()
+                val dEt0 = dailyObj?.optJSONArray("et0_fao_evapotranspiration") ?: JSONArray()
+
+                val dailyList = buildList {
+                    for (i in 0 until minOf(7, dTimes.length())) {
+                        val iso = dTimes.optString(i)
+                        val dayLabel = runCatching {
+                            val parsed = java.time.LocalDate.parse(iso)
+                            when (i) {
+                                0 -> "Today"
+                                1 -> "Tomorrow"
+                                else -> parsed.dayOfWeek.name.take(3).lowercase().replaceFirstChar(Char::uppercase) +
+                                    " ${parsed.dayOfMonth}"
+                            }
+                        }.getOrDefault(iso)
+                        add(
+                            DailyWeatherForecast(
+                                dateIso = iso,
+                                dayLabel = dayLabel,
+                                minTempC = kotlin.math.round(dMin.optDouble(i, 21.0)).toInt(),
+                                maxTempC = kotlin.math.round(dMax.optDouble(i, 32.0)).toInt(),
+                                rainChancePct = dProb.optInt(i, 0),
+                                rainMm = kotlin.math.round(dSum.optDouble(i, 0.0) * 10.0) / 10.0,
+                                et0Mm = kotlin.math.round(dEt0.optDouble(i, 4.2) * 10.0) / 10.0,
+                            ),
+                        )
+                    }
+                }
+                val todayEt0 = dailyList.firstOrNull()?.et0Mm ?: 4.2
+                val condition = when (wCode) {
+                    0 -> "Clear Sky"
+                    1, 2 -> "Partly Cloudy"
+                    3 -> "Overcast"
+                    in 45..48 -> "Fog / Mist"
+                    in 51..67 -> "Rain Showers"
+                    in 80..82 -> "Monsoon Showers"
+                    in 95..99 -> "Thunderstorm"
+                    else -> "Fair Growing Conditions"
+                }
+                val tip = when {
+                    maxRain24h >= 55 -> "High rain probability ($maxRain24h%). Skip open-area evening watering and inspect tray drainage."
+                    temp >= 35 -> "Heat stress alert ($temp°C). Deploy 50% shade-net, open roof vents, and run midday misting."
+                    humidity >= 82 -> "High humidity ($humidity%). Space out pro-trays and avoid late-evening foliar watering to prevent damping-off."
+                    todayEt0 >= 5.5 -> "High evapotranspiration (${todayEt0} mm/day). Split tray irrigation into 2 cycles (07:00 & 16:00)."
+                    else -> "Balanced microclimate ($temp°C, $humidity% RH). Standard morning tray irrigation & scouting recommended."
+                }
+                val advice = buildList {
+                    if (temp >= 34) add("Polyhouse ventilation: roll up side curtains early (08:30) to keep canopy under 33°C.")
+                    else if (temp <= 16) add("Cool night / morning: close polyhouse side curtains before 17:30 to retain warmth for germination.")
+                    else add("Ventilation: maintain 40–60% side-vent opening for steady airflow across seedling benches.")
+
+                    if (humidity >= 80) add("Fungal watch: RH is $humidity% — monitor collar zones for Pythium/damping-off and ensure air circulation.")
+                    else if (humidity <= 35) add("Low humidity ($humidity%): mist germination trays briefly at midday so cocopeat plugs do not crust.")
+
+                    if (wind >= 18) add("Wind alert ($wind km/h): secure shade-net flaps and postpone foliar spray to avoid drift.")
+                    else add("Foliar / WSF window: wind is calm ($wind km/h) — suitable for morning 19:19:19 fertigation.")
+
+                    add("FAO ET₀ demand: $todayEt0 mm/day (~${(todayEt0 * 0.22).let { "%.1f".format(it) }} L per 98-cell tray block).")
+                }
+
+                ApiResult.Success(
+                    DetailedWeatherReport(
+                        tempC = temp,
+                        humidityPct = humidity,
+                        windKph = wind,
+                        rainChancePct = maxRain24h,
+                        rainTimeLabel = if (maxRain24h > 0) formatRainHour(peakTimeIso) else "",
+                        todayEt0Mm = todayEt0,
+                        conditionLabel = condition,
+                        horticultureTip = tip,
+                        polyhouseAdvice = advice,
+                        daily = dailyList,
+                    ),
+                )
+            } catch (e: Exception) {
+                ApiResult.Error(
+                    "Unable to fetch live weather (${e.localizedMessage ?: "check internet connection"}).",
+                    isNetworkError = true,
+                )
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
     /** Open-Meteo weather strip using nursery coordinates; returns null when coordinates are missing. */
     suspend fun fetchWeather(lat: Double?, lng: Double?): WeatherSummary? = withContext(Dispatchers.IO) {
         if (lat == null || lng == null) return@withContext null
@@ -1773,7 +2067,26 @@ class NurseryBackendService(
         val gap: Int,
         val confidence: String,
         val recommendedTrays98Cell: Int = 0,
+        val leadDays: Int = 30,
         val targetSowBy: String = "",
+    )
+
+    data class WeeklyForecastPoint(
+        val week: String,
+        val weekStart: String,
+        val expectedPlants: Int,
+        val lowerBound: Int,
+        val upperBound: Int,
+    )
+
+    data class DemandForecastReport(
+        val modelVersion: String = "seasonal-es-v1",
+        val pooledCrossNurseryUsed: Boolean = false,
+        val weeksOfHistory: Int = 0,
+        val mapePct: Double? = null,
+        val weeklyForecast: List<WeeklyForecastPoint> = emptyList(),
+        val entries: List<DemandForecastEntry> = emptyList(),
+        val disclaimer: String = "",
     )
 
     data class IrrigationLineData(
@@ -1819,7 +2132,7 @@ class NurseryBackendService(
         }
     }
 
-    suspend fun getDemandForecast(token: String): ApiResult<List<DemandForecastEntry>> =
+    suspend fun getDemandForecastReport(token: String): ApiResult<DemandForecastReport> =
         http.request("GET", "/ml/demand-forecast", token) { text ->
             val obj = JSONObject(text)
             val arr = obj.optJSONArray("sowing_recommendations")
@@ -1828,7 +2141,7 @@ class NurseryBackendService(
                 ?: obj.optJSONArray("crops")
                 ?: obj.optJSONArray("recommendations")
                 ?: JSONArray()
-            List(arr.length()) { i ->
+            val entries = List(arr.length()) { i ->
                 val f = arr.getJSONObject(i)
                 val demand = f.optInt(
                     "projected_4wk_demand",
@@ -1850,9 +2163,38 @@ class NurseryBackendService(
                     gap = gap,
                     confidence = f.optString("confidence", f.optString("trend", "4-week forecast")),
                     recommendedTrays98Cell = trays98,
+                    leadDays = f.optInt("lead_days", 30).coerceAtLeast(7),
                     targetSowBy = f.optString("target_sow_by", ""),
                 )
             }
+            val wkArr = obj.optJSONArray("weekly_forecast") ?: JSONArray()
+            val horizon = List(wkArr.length()) { i ->
+                val w = wkArr.getJSONObject(i)
+                val exp = w.optInt("expected_plants", 0)
+                WeeklyForecastPoint(
+                    week = w.optString("week", "W${i + 1}"),
+                    weekStart = w.optString("week_start", ""),
+                    expectedPlants = exp,
+                    lowerBound = w.optInt("lower_bound", (exp * 0.8).toInt()),
+                    upperBound = w.optInt("upper_bound", (exp * 1.2).toInt()),
+                )
+            }
+            val mape = if (obj.has("mape_pct") && !obj.isNull("mape_pct")) obj.optDouble("mape_pct") else null
+            DemandForecastReport(
+                modelVersion = obj.optString("model_version", "seasonal-es-v1"),
+                pooledCrossNurseryUsed = obj.optBoolean("pooled_cross_nursery_used", false),
+                weeksOfHistory = obj.optInt("weeks_of_history", 0),
+                mapePct = mape,
+                weeklyForecast = horizon,
+                entries = entries,
+                disclaimer = obj.optString("disclaimer", ""),
+            )
+        }
+
+    suspend fun getDemandForecast(token: String): ApiResult<List<DemandForecastEntry>> =
+        when (val res = getDemandForecastReport(token)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.entries)
+            is ApiResult.Error -> res
         }
 
     suspend fun getIrrigationLines(token: String, shedId: String): ApiResult<List<IrrigationLineData>> =
@@ -2361,6 +2703,83 @@ class NurseryBackendService(
         fun toUtf8BomCsvBytes(csvContent: String): ByteArray {
             val withBom = if (csvContent.startsWith("\uFEFF")) csvContent else "\uFEFF$csvContent"
             return withBom.toByteArray(Charsets.UTF_8)
+        }
+
+        /**
+         * Pure, unit-testable seasonal demand projection adjuster for Kharif / Rabi / Zaid horticulture windows.
+         * Scales crop demand by agronomic crop-season affinity and recomputes shortage gap & 98-cell tray targets.
+         */
+        fun applySeasonalDemandAdjustment(
+            report: DemandForecastReport,
+            season: String,
+        ): DemandForecastReport {
+            val normalized = season.trim().lowercase()
+            if (normalized.isBlank() || normalized == "all") return report
+
+            val horizonFactor = when (normalized) {
+                "kharif" -> 1.15
+                "rabi" -> 1.10
+                "zaid" -> 0.95
+                else -> 1.0
+            }
+
+            fun cropSeasonMultiplier(cropRaw: String): Double {
+                val c = cropRaw.trim().lowercase()
+                return when (normalized) {
+                    "kharif" -> when {
+                        c.contains("chilli") || c.contains("mirchi") || c.contains("brinjal") ||
+                            c.contains("eggplant") || c.contains("papaya") || c.contains("marigold") ||
+                            c.contains("drumstick") -> 1.22
+                        c.contains("tomato") || c.contains("okra") || c.contains("bhendi") -> 1.15
+                        c.contains("cabbage") || c.contains("cauliflower") || c.contains("broccoli") -> 0.85
+                        else -> 1.12
+                    }
+                    "rabi" -> when {
+                        c.contains("cabbage") || c.contains("cauliflower") || c.contains("onion") ||
+                            c.contains("capsicum") || c.contains("broccoli") || c.contains("strawberry") -> 1.25
+                        c.contains("tomato") || c.contains("marigold") || c.contains("chrysanthemum") -> 1.16
+                        c.contains("watermelon") || c.contains("muskmelon") -> 0.82
+                        else -> 1.08
+                    }
+                    "zaid" -> when {
+                        c.contains("watermelon") || c.contains("muskmelon") || c.contains("cucumber") ||
+                            c.contains("gourd") || c.contains("ridge") || c.contains("bitter") ||
+                            c.contains("okra") -> 1.28
+                        c.contains("chilli") || c.contains("tomato") -> 0.96
+                        c.contains("cabbage") || c.contains("cauliflower") -> 0.75
+                        else -> 0.95
+                    }
+                    else -> 1.0
+                }
+            }
+
+            val adjustedHorizon = report.weeklyForecast.map { pt ->
+                val scaled = kotlin.math.round(pt.expectedPlants * horizonFactor).toInt().coerceAtLeast(0)
+                val low = kotlin.math.round(pt.lowerBound * horizonFactor).toInt().coerceAtLeast(0)
+                val high = kotlin.math.round(pt.upperBound * horizonFactor).toInt().coerceAtLeast(scaled)
+                pt.copy(expectedPlants = scaled, lowerBound = low, upperBound = high)
+            }
+
+            val adjustedEntries = report.entries.map { e ->
+                val mult = cropSeasonMultiplier(e.crop)
+                val baseDemand = if (e.forecastedDemand > 0) e.forecastedDemand else maxOf(e.activeSupply, 200)
+                val scaledDemand = kotlin.math.round(baseDemand * mult).toInt().coerceAtLeast(0)
+                val newGap = (scaledDemand - e.activeSupply).coerceAtLeast(0)
+                val newTrays = if (newGap > 0) (newGap + 97) / 98 else 0
+                e.copy(
+                    forecastedDemand = scaledDemand,
+                    gap = newGap,
+                    recommendedTrays98Cell = newTrays,
+                )
+            }.sortedWith(
+                compareByDescending<DemandForecastEntry> { it.recommendedTrays98Cell }
+                    .thenByDescending { it.forecastedDemand },
+            )
+
+            return report.copy(
+                weeklyForecast = adjustedHorizon,
+                entries = adjustedEntries,
+            )
         }
     }
 }

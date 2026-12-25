@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Button
@@ -202,55 +203,110 @@ fun PlantScanSheet(
         if (bmp != null) scope.launch { runScanWithDataUri(ImageDataUriHelper.bitmapToCompressedJpegDataUri(bmp)) }
     }
 
+    val modeDescription = when (scanType) {
+        "disease" -> "Inspects leaves and stems for foliar spots, curl, blight, or damping-off signs."
+        "pest" -> "Inspects foliage for thrips, mites, aphids, leaf miners, or chewing damage."
+        else -> "Evaluates overall seedling vigour, chlorosis, canopy colour, and leaf health."
+    }
+
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("AI Plant Scan", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-            Text("Scan seedlings or leaves for cautious health, disease, or pest insights.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("plant" to "Plant health", "disease" to "Disease", "pest" to "Pest check").forEach { (k, lbl) ->
-                    FilterChip(selected = scanType == k, onClick = { scanType = k }, label = { Text(lbl) })
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(Icons.Filled.DocumentScanner, null, tint = colors.primary, modifier = Modifier.size(24.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("AI Plant & Leaf Scan", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                    Text("Cautious visual triage for seedling health, disease & pests", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        val err = ImageDataUriHelper.launchResilientImagePicker(
-                            visualMediaLauncher = visualPicker,
-                            getContentLauncher = contentPicker,
-                            openDocumentLauncher = docPicker,
-                            cameraLauncher = cameraPicker,
-                        )
-                        if (err != null) error = err
-                    },
-                    enabled = !scanning,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f).heightIn(min = 50.dp),
-                ) {
-                    if (scanning) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onPrimary)
-                        Text("  Analyzing…")
-                    } else {
-                        Icon(Icons.Filled.AddAPhoto, null, Modifier.size(18.dp))
-                        Text("  Gallery Photo", fontWeight = FontWeight.Bold)
-                    }
-                }
-                OutlinedButton(
-                    onClick = {
-                        runCatching { cameraPicker.launch(null) }.onFailure {
-                            error = "Camera is unavailable on this device."
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = colors.surface),
+                border = BorderStroke(1.dp, colors.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("1. Inspection Focus", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(
+                            "plant" to "Plant Health",
+                            "disease" to "Disease Triage",
+                            "pest" to "Pest Check",
+                        ).forEach { (k, lbl) ->
+                            FilterChip(
+                                selected = scanType == k,
+                                onClick = { scanType = k },
+                                label = { Text(lbl, maxLines = 1) },
+                            )
                         }
-                    },
-                    enabled = !scanning,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f).heightIn(min = 50.dp),
-                ) {
-                    Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp))
-                    Text("  Camera", fontWeight = FontWeight.Bold)
+                    }
+                    Text(modeDescription, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+            }
+
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = colors.surface),
+                border = BorderStroke(1.dp, colors.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("2. Select or Capture Photo", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                    Text(
+                        text = "Take a clear close-up of affected leaves or seedlings in natural light.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = {
+                                val err = ImageDataUriHelper.launchResilientImagePicker(
+                                    visualMediaLauncher = visualPicker,
+                                    getContentLauncher = contentPicker,
+                                    openDocumentLauncher = docPicker,
+                                    cameraLauncher = cameraPicker,
+                                )
+                                if (err != null) error = err
+                            },
+                            enabled = !scanning,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                        ) {
+                            if (scanning) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                                Text("  Scanning…")
+                            } else {
+                                Icon(Icons.Filled.AddAPhoto, null, Modifier.size(18.dp))
+                                Text("  Gallery", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { cameraPicker.launch(null) }.onFailure {
+                                    error = "Camera is unavailable on this device."
+                                }
+                            },
+                            enabled = !scanning,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                        ) {
+                            Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp))
+                            Text("  Camera", fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
 
@@ -262,18 +318,40 @@ fun PlantScanSheet(
 
             result?.let { r ->
                 Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.primaryContainer), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Surface(color = colors.surface.copy(alpha = 0.85f), shape = RoundedCornerShape(8.dp)) {
+                            Text(
+                                text = when (scanType) {
+                                    "disease" -> "Disease Triage Result"
+                                    "pest" -> "Pest Inspection Result"
+                                    else -> "Plant Health Result"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = colors.primary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
                         Text(r.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
-                        Text(r.assessment, style = MaterialTheme.typography.bodyMedium)
+                        Text(r.assessment, style = MaterialTheme.typography.bodyMedium, color = colors.onPrimaryContainer)
                         if (r.observations.isNotEmpty()) {
-                            Text("Observations", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                            r.observations.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                            Surface(color = colors.surface.copy(alpha = 0.85f), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Visible Observations", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                                    r.observations.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                                }
+                            }
                         }
                         if (r.nextSteps.isNotEmpty()) {
-                            Text("Suggested checks", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                            r.nextSteps.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                            Surface(color = colors.surface.copy(alpha = 0.85f), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Suggested Field Checks", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                                    r.nextSteps.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                                }
+                            }
                         }
-                        Text("Note: ${r.uncertainty}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        if (r.uncertainty.isNotBlank()) {
+                            Text("Advisory note: ${r.uncertainty}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        }
                     }
                 }
             }

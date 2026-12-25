@@ -694,6 +694,51 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
         resolveToken()?.let { backendService.getDemandForecast(it) }
             ?: ApiResult.Error("Session expired — please sign in again.")
 
+    suspend fun fetchDemandForecastReport() =
+        resolveToken()?.let { backendService.getDemandForecastReport(it) }
+            ?: ApiResult.Error("Session expired — please sign in again.")
+
+    suspend fun fetchDetailedWeather(lat: Double?, lng: Double?) =
+        backendService.fetchDetailedWeather(lat, lng)
+
+    fun refreshSchemeEvaluation() {
+        viewModelScope.launch {
+            val token = resolveToken() ?: return@launch
+            (api.evaluateSchemes(token) as? ApiResult.Success)?.data?.let {
+                _schemeEvaluation.value = it
+            }
+        }
+    }
+
+    suspend fun downloadSchemeReadinessPdf(): ApiResult<ByteArray> {
+        val token = resolveToken() ?: return ApiResult.Error("Session expired — please sign in again.")
+        return backendService.downloadSchemeReadinessPdf(token)
+    }
+
+    suspend fun loadSchemeApplications(): ApiResult<List<NurseryBackendService.SchemeApplicationItem>> {
+        val token = resolveToken() ?: return ApiResult.Error("Session expired — please sign in again.")
+        return backendService.listSchemeApplications(token)
+    }
+
+    suspend fun createSchemeApplication(
+        schemeId: String,
+        schemeName: String,
+        referenceNumber: String,
+        status: String = "submitted",
+        deadlineDate: String? = null,
+        notes: String = "",
+    ): ApiResult<NurseryBackendService.SchemeApplicationItem> {
+        val token = resolveToken() ?: return ApiResult.Error("Session expired — please sign in again.")
+        val res = backendService.createSchemeApplication(
+            token, schemeId, schemeName, referenceNumber, status, deadlineDate, notes,
+        )
+        if (res is ApiResult.Success) {
+            _state.value = _state.value.copy(actionMessage = "Scheme application tracked!")
+            refresh(silent = true)
+        }
+        return res
+    }
+
     suspend fun loadIrrigationLines(shedId: String) =
         resolveToken()?.let { backendService.getIrrigationLines(it, shedId) }
             ?: ApiResult.Error("Session expired — please sign in again.")
@@ -1866,6 +1911,22 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                 is ApiResult.Success -> {
                     _state.value = _state.value.copy(actionMessage = "Seed lot deleted.")
                     refresh(silent = true)
+                }
+                is ApiResult.Error -> {
+                    _state.value = _state.value.copy(errorMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun updateSeedLotQuantity(lot: SeedLot, newQuantity: Double, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            val token = resolveToken() ?: return@launch
+            when (val res = api.updateSeedLotQuantity(token, lot, newQuantity)) {
+                is ApiResult.Success -> {
+                    _state.value = _state.value.copy(actionMessage = "Updated ${lot.crop} seed stock!")
+                    refresh(silent = true)
+                    onDone()
                 }
                 is ApiResult.Error -> {
                     _state.value = _state.value.copy(errorMessage = res.message)

@@ -93,5 +93,8 @@ class NurseryApi(
     suspend fun deleteSeedLot(token: String, lotId: String, revision: Int) =
         service.deleteSeedLot(token, lotId, revision)
 
+    suspend fun updateSeedLotQuantity(token: String, lot: SeedLot, newQuantity: Double) =
+        service.updateSeedLotQuantity(token, lot, newQuantity)
+
     suspend fun fetchWeather(lat: Double?, lng: Double?) = service.fetchWeather(lat, lng)
 }
