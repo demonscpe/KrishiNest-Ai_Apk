@@ -97,8 +97,10 @@ fun OrderDetailScreen(
     val scope = rememberCoroutineScope()
     val nf = NumberFormat.getNumberInstance(IndianLocale)
 
-    var cashCollected by remember(order.id) { mutableStateOf(order.paymentStatus == "paid") }
+    var cashCollected by remember(order.id, order.paymentStatus) { mutableStateOf(order.paymentStatus.trim().lowercase() == "paid") }
     var actionError by remember { mutableStateOf<String?>(null) }
+    var pendingFeedback by remember { mutableStateOf<String?>(null) }
+    var actionSuccess by remember { mutableStateOf<String?>(null) }
     var reasonPrompt by remember { mutableStateOf<Pair<String, String>?>(null) } // targetStatus to Title
     var reasonText by remember { mutableStateOf("") }
     var showHandoverConfirm by remember { mutableStateOf(false) }
@@ -106,8 +108,39 @@ fun OrderDetailScreen(
 
     BackHandler(onBack = onBack)
 
+    val st = order.status.trim().lowercase()
+    val stage = effectiveOrderStage(order)
+    val paySt = order.paymentStatus.trim().lowercase()
     val steps = listOf("requested", "confirmed", "packed", "dispatched", "ready", "delivered")
-    val activeIdx = steps.indexOf(order.fulfilmentStage.ifBlank { order.status }).coerceAtLeast(0)
+    val activeIdx = steps.indexOf(stage).coerceAtLeast(0)
+
+    fun runStatusAction(targetStatus: String, reason: String = "", cash: Boolean = false, label: String) {
+        actionError = null
+        actionSuccess = null
+        pendingFeedback = label
+        onUpdateStatus(targetStatus, reason, cash, label) { err ->
+            pendingFeedback = null
+            actionError = err
+        }
+    }
+
+    fun runTrackingAction(targetStage: String) {
+        actionError = null
+        actionSuccess = null
+        val label = "Order marked ${targetStage.replaceFirstChar(Char::uppercase)}!"
+        pendingFeedback = label
+        onAdvanceTracking(targetStage) { err ->
+            pendingFeedback = null
+            actionError = err
+        }
+    }
+
+    LaunchedEffect(st, stage) {
+        if (pendingFeedback != null && actionError == null) {
+            actionSuccess = pendingFeedback
+            pendingFeedback = null
+        }
+    }
 
     fun handlePdf(isInvoice: Boolean, printDirect: Boolean) {
         scope.launch {
@@ -155,6 +188,12 @@ fun OrderDetailScreen(
             }
         }
 
+        actionSuccess?.let { msg ->
+            Surface(color = AccentGreen.copy(alpha = 0.14f), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = RoundedCornerShape(12.dp)) {
+                Text(msg, color = AccentGreen, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(12.dp))
+            }
+        }
+
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(16.dp),
@@ -164,7 +203,10 @@ fun OrderDetailScreen(
             item {
                 Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.primaryContainer), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Status: ${order.fulfilmentStage.ifBlank { order.status }.replaceFirstChar(Char::uppercase)}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                        Text("Status: ${stage.replaceFirstChar(Char::uppercase)}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                        if (st != stage && st !in setOf("cancelled", "rejected")) {
+                            Text("Order state: ${st.replaceFirstChar(Char::uppercase)}", style = MaterialTheme.typography.labelSmall, color = colors.onPrimaryContainer)
+                        }
                         if (order.invoiceNumber.isNotBlank()) {
                             Text("Invoice: ${order.invoiceNumber}", style = MaterialTheme.typography.labelSmall, color = colors.onPrimaryContainer)
                         }
@@ -172,16 +214,21 @@ fun OrderDetailScreen(
                 }
             }
 
-            // [2] Vertical Timeline
-            if (order.status !in setOf("cancelled", "rejected")) {
+            // [2] Vertical Timeline (tap next step to advance)
+            if (st !in setOf("cancelled", "rejected")) {
                 item {
                     Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Fulfilment timeline", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
                             steps.forEachIndexed { idx, step ->
                                 val done = idx <= activeIdx
+                                val isNextStep = idx == activeIdx + 1 && isOnline && !busy
                                 val ts = order.fulfilmentTimestamps[step]?.take(16)?.replace("T", " ").orEmpty()
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
                                     Icon(
                                         imageVector = if (done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
                                         contentDescription = null,
@@ -189,7 +236,33 @@ fun OrderDetailScreen(
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Text(step.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.bodyMedium, fontWeight = if (done) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f))
-                                    if (ts.isNotBlank()) Text(ts, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                    if (ts.isNotBlank()) {
+                                        Text(ts, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                    } else if (isNextStep) {
+                                        Surface(
+                                            onClick = {
+                                                when (step) {
+                                                    "confirmed" -> runStatusAction("confirmed", label = "Order accepted!")
+                                                    "packed" -> runTrackingAction("packed")
+                                                    "dispatched" -> runTrackingAction("dispatched")
+                                                    "ready" -> runStatusAction("ready", label = "Order marked ready!")
+                                                    "delivered" -> {
+                                                        actionError = null
+                                                        showHandoverConfirm = true
+                                                    }
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = colors.primaryContainer,
+                                        ) {
+                                            Text(
+                                                "Tap → ${step.replaceFirstChar(Char::uppercase)}",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = colors.primary,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -233,12 +306,12 @@ fun OrderDetailScreen(
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Order items & Payment", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.primary)
                         Text("${order.crop} (${order.variety}) · ${order.quantity} ${order.unit} (${nf.format(order.plants)} plants)", style = MaterialTheme.typography.bodyMedium)
-                        Text("Total: Rs ${nf.format(order.totalAmount.toLong())}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                        Text("Total: ₹${nf.format(order.totalAmount.toLong())}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                         Text("Payment option: ${if (order.paymentOption == "online") "Online" else "Pay at nursery"}", style = MaterialTheme.typography.bodySmall)
-                        Text("Payment status: ${order.paymentStatus.replace("_", " ").uppercase()}", style = MaterialTheme.typography.labelLarge, color = if (order.paymentStatus == "paid") AccentGreen else Sun)
+                        Text("Payment status: ${paySt.replace("_", " ").uppercase()}", style = MaterialTheme.typography.labelLarge, color = if (paySt == "paid") AccentGreen else Sun)
                         if (order.paymentReference.isNotBlank()) Text("Ref: ${order.paymentReference}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                         if (order.refundReference.isNotBlank()) Text("Refund ref: ${order.refundReference} (${order.refundReason})", style = MaterialTheme.typography.labelSmall, color = colors.error)
-                        if (order.status == "ready" && order.paymentStatus != "paid" && order.paymentStatus != "refunded") {
+                        if (st == "ready" && paySt != "paid" && paySt != "refunded") {
                             Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("Cash collected at handover?", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
                                 Switch(checked = cashCollected, onCheckedChange = { cashCollected = it })
@@ -272,7 +345,7 @@ fun OrderDetailScreen(
                             }
                             OutlinedButton(
                                 onClick = { handlePdf(isInvoice = true, printDirect = false) },
-                                enabled = isOnline && !downloadingPdf && order.status != "requested",
+                                enabled = isOnline && !downloadingPdf && st != "requested",
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Icon(Icons.Filled.Share, null, Modifier.size(16.dp)); Text(" Invoice")
@@ -284,13 +357,13 @@ fun OrderDetailScreen(
         }
 
         // Sticky Status Bar
-        if (order.status in setOf("requested", "confirmed", "ready")) {
+        if (st in setOf("requested", "confirmed", "ready")) {
             Surface(color = colors.surface, shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (order.status == "ready") {
+                    if (st == "ready") {
                         Text("Delivering deducts ${nf.format(order.plants)} plants from batch stock.", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                     }
-                    when (order.status) {
+                    when (st) {
                         "requested" -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
                                 onClick = { reasonText = ""; reasonPrompt = "rejected" to "Decline order?" },
@@ -299,7 +372,7 @@ fun OrderDetailScreen(
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             ) { Text("Decline", color = colors.error) }
                             Button(
-                                onClick = { actionError = null; onUpdateStatus("confirmed", "", false, "Order accepted!") { actionError = it } },
+                                onClick = { runStatusAction("confirmed", label = "Order accepted!") },
                                 enabled = isOnline && !busy,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
@@ -320,24 +393,23 @@ fun OrderDetailScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) { Text("Cancel", color = colors.error) }
-                            val stage = order.fulfilmentStage
                             if (stage !in setOf("packed", "dispatched")) {
                                 OutlinedButton(
-                                    onClick = { actionError = null; onAdvanceTracking("packed") { actionError = it } },
+                                    onClick = { runTrackingAction("packed") },
                                     enabled = isOnline && !busy,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 ) { Text(if (busy) "Saving…" else "Packed") }
                             } else if (stage == "packed") {
                                 OutlinedButton(
-                                    onClick = { actionError = null; onAdvanceTracking("dispatched") { actionError = it } },
+                                    onClick = { runTrackingAction("dispatched") },
                                     enabled = isOnline && !busy,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 ) { Text(if (busy) "Saving…" else "Dispatched") }
                             }
                             Button(
-                                onClick = { actionError = null; onUpdateStatus("ready", "", false, "Order marked ready!") { actionError = it } },
+                                onClick = { runStatusAction("ready", label = "Order marked ready!") },
                                 enabled = isOnline && !busy,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
@@ -425,9 +497,10 @@ fun OrderDetailScreen(
             dismissButton = { TextButton(onClick = { showHandoverConfirm = false }) { Text("Cancel") } },
             confirmButton = {
                 TextButton(
+                    enabled = !busy,
                     onClick = {
                         showHandoverConfirm = false
-                        onUpdateStatus("delivered", "", cashCollected, "Handover completed!") { actionError = it }
+                        runStatusAction("delivered", "", cashCollected, "Handover completed!")
                     },
                 ) { Text("Deliver order", fontWeight = FontWeight.Bold) }
             },

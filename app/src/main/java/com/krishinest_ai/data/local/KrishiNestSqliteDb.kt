@@ -473,8 +473,22 @@ class KrishiNestSqliteDb private constructor(context: Context) :
     }
 
     fun loadOrders(): List<MarketplaceOrder> = queryEntityTable("orders").map { o ->
-        val payOpt = o.optString("paymentOption", "pay_at_nursery")
-        val st = o.optString("status", "requested")
+        val payOpt = o.optString("paymentOption", "pay_at_nursery").trim().lowercase()
+        val st = o.optString("status", "requested").trim().lowercase()
+        val rawStage = o.optString("fulfilmentStage").trim().lowercase().ifBlank { st }
+        val rank = mapOf(
+            "requested" to 0,
+            "confirmed" to 1,
+            "packed" to 2,
+            "dispatched" to 3,
+            "ready" to 4,
+            "delivered" to 5,
+        )
+        val effectiveStage = when {
+            st in setOf("cancelled", "rejected") -> st
+            (rank[st] ?: 0) > (rank[rawStage] ?: 0) -> st
+            else -> rawStage
+        }
         val tsObj = o.optJSONObject("fulfilmentTimestamps")
         val tsMap = buildMap<String, String> {
             tsObj?.keys()?.forEach { k ->
@@ -493,7 +507,7 @@ class KrishiNestSqliteDb private constructor(context: Context) :
             unit = o.optString("unit", "plant"),
             totalAmount = o.optDouble("totalAmount"),
             status = st,
-            fulfilment = o.optString("fulfilment"),
+            fulfilment = o.optString("fulfilment").trim().lowercase(),
             paymentOption = payOpt,
             nurseryUnread = o.optInt("nurseryUnread"),
             createdAt = o.optString("createdAt"),
@@ -503,14 +517,14 @@ class KrishiNestSqliteDb private constructor(context: Context) :
             unitPrice = o.optDouble("unitPrice", 0.0),
             address = o.optString("address"),
             notes = o.optString("notes"),
-            paymentStatus = o.optString("paymentStatus").ifBlank { if (payOpt == "online") "unpaid" else "pay_at_nursery" },
+            paymentStatus = o.optString("paymentStatus").trim().lowercase().ifBlank { if (payOpt == "online") "unpaid" else "pay_at_nursery" },
             paymentMethod = o.optString("paymentMethod"),
             paymentReference = o.optString("paymentReference"),
             paidAt = o.optString("paidAt"),
             refundedAt = o.optString("refundedAt"),
             refundReference = o.optString("refundReference"),
             refundReason = o.optString("refundReason"),
-            fulfilmentStage = o.optString("fulfilmentStage").ifBlank { st },
+            fulfilmentStage = effectiveStage,
             fulfilmentTimestamps = tsMap,
             trackingNote = o.optString("trackingNote"),
             rejectionReason = o.optString("rejectionReason"),

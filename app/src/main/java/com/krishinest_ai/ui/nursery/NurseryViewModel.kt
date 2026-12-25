@@ -610,8 +610,9 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                 onError(msg)
                 return@launch
             }
-            _state.value = _state.value.copy(updatingOrderId = orderId)
-            when (val res = api.updateOrderStatus(token, orderId, status, reason = reason, cashCollected = cashCollected)) {
+            val cleanStatus = status.trim().lowercase()
+            _state.value = _state.value.copy(updatingOrderId = orderId, errorMessage = null)
+            when (val res = api.updateOrderStatus(token, orderId, cleanStatus, reason = reason, cashCollected = cashCollected)) {
                 is ApiResult.Success -> {
                     applyUpdatedOrderImmediately(res.data, successMsg)
                     refresh(silent = true)
@@ -619,6 +620,9 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                 }
                 is ApiResult.Error -> {
                     _state.value = _state.value.copy(updatingOrderId = null, errorMessage = res.message)
+                    if (res.statusCode == 409) {
+                        refresh(silent = true)
+                    }
                     onError(res.message)
                 }
             }
@@ -644,21 +648,25 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
     ) {
         viewModelScope.launch {
             val token = resolveToken() ?: run {
-                onError("Session expired — please sign in again.")
+                val msg = "Session expired — please sign in again."
+                _state.value = _state.value.copy(errorMessage = msg)
+                onError(msg)
                 return@launch
             }
-            _marketBusy.value = true
-            _state.value = _state.value.copy(updatingOrderId = orderId)
-            when (val res = backendService.updateOrderTracking(token, orderId, stage, note)) {
+            val cleanStage = stage.trim().lowercase()
+            _state.value = _state.value.copy(updatingOrderId = orderId, errorMessage = null)
+            when (val res = backendService.updateOrderTracking(token, orderId, cleanStage, note)) {
                 is ApiResult.Success -> {
-                    _marketBusy.value = false
-                    applyUpdatedOrderImmediately(res.data, "Order marked ${stage}.")
+                    val label = cleanStage.replaceFirstChar(Char::uppercase)
+                    applyUpdatedOrderImmediately(res.data, "Order marked $label!")
                     refresh(silent = true)
                     onDone()
                 }
                 is ApiResult.Error -> {
-                    _marketBusy.value = false
                     _state.value = _state.value.copy(updatingOrderId = null, errorMessage = res.message)
+                    if (res.statusCode == 409) {
+                        refresh(silent = true)
+                    }
                     onError(res.message)
                 }
             }
@@ -2057,8 +2065,10 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
         val realSheds = sheds.filter { !it.isSample }
 
         val plantsInStock = activeBatches.sumOf { it.plantCount }
-        val requestedOrders = orders.filter { it.status == "requested" }
-        val todaysOrders = orders.filter { it.status == "requested" || it.status == "confirmed" }.take(5)
+        val requestedOrders = orders.filter { it.status.trim().lowercase() == "requested" }
+        val todaysOrders = orders.filter {
+            it.status.trim().lowercase() in setOf("requested", "confirmed", "ready")
+        }.take(5)
 
         val today = LocalDate.now()
         val lowStockLots = seeds.filter { it.isLowStock || it.quantity <= 0.0 }

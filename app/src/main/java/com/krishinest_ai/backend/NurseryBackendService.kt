@@ -785,10 +785,24 @@ class NurseryBackendService(
                 if (v.isNotBlank() && v != "null") put(k, v)
             }
         }
-        val payOpt = o.optString("payment_option", "pay_at_nursery")
-        val st = o.optString("status", "requested")
+        val payOpt = o.optString("payment_option", "pay_at_nursery").trim().lowercase()
+        val st = o.optString("status", "requested").trim().lowercase()
         fun JSONObject.optStr(key: String): String =
             if (!has(key) || isNull(key)) "" else optString(key).takeUnless { it == "null" }.orEmpty()
+        val rawStage = o.optStr("fulfilment_stage").trim().lowercase().ifBlank { st }
+        val rank = mapOf(
+            "requested" to 0,
+            "confirmed" to 1,
+            "packed" to 2,
+            "dispatched" to 3,
+            "ready" to 4,
+            "delivered" to 5,
+        )
+        val effectiveStage = when {
+            st in setOf("cancelled", "rejected") -> st
+            (rank[st] ?: 0) > (rank[rawStage] ?: 0) -> st
+            else -> rawStage
+        }
 
         return MarketplaceOrder(
             id = id,
@@ -801,7 +815,7 @@ class NurseryBackendService(
             unit = o.optString("unit", "plant"),
             totalAmount = amount,
             status = st,
-            fulfilment = o.optString("fulfilment", "pickup"),
+            fulfilment = o.optString("fulfilment", "pickup").trim().lowercase(),
             paymentOption = payOpt,
             nurseryUnread = o.optInt("nursery_unread", 0),
             createdAt = o.optString("created_at", ""),
@@ -811,14 +825,14 @@ class NurseryBackendService(
             unitPrice = o.optDouble("unit_price", 0.0),
             address = o.optStr("address"),
             notes = o.optStr("notes"),
-            paymentStatus = o.optStr("payment_status").ifBlank { if (payOpt == "online") "unpaid" else "pay_at_nursery" },
+            paymentStatus = o.optStr("payment_status").trim().lowercase().ifBlank { if (payOpt == "online") "unpaid" else "pay_at_nursery" },
             paymentMethod = o.optStr("payment_method"),
             paymentReference = o.optStr("payment_reference"),
             paidAt = o.optStr("paid_at"),
             refundedAt = o.optStr("refunded_at"),
             refundReference = o.optStr("refund_reference"),
             refundReason = o.optStr("refund_reason"),
-            fulfilmentStage = o.optStr("fulfilment_stage").ifBlank { st },
+            fulfilmentStage = effectiveStage,
             fulfilmentTimestamps = tsMap,
             trackingNote = o.optStr("tracking_note"),
             rejectionReason = o.optStr("rejection_reason"),
@@ -843,8 +857,9 @@ class NurseryBackendService(
         reason: String = "",
         cashCollected: Boolean = false,
     ): ApiResult<MarketplaceOrder> {
+        val cleanStatus = status.trim().lowercase()
         val body = JSONObject()
-            .put("status", status)
+            .put("status", cleanStatus)
             .put("reason", reason.trim())
             .put("cash_collected", cashCollected)
             .put("cod_collected", cashCollected)
@@ -859,8 +874,9 @@ class NurseryBackendService(
         stage: String,
         note: String = "",
     ): ApiResult<MarketplaceOrder> {
+        val cleanStage = stage.trim().lowercase()
         val body = JSONObject()
-            .put("stage", stage)
+            .put("stage", cleanStage)
             .put("note", note.trim())
         return http.request("PATCH", "/marketplace/orders/$orderId/tracking", token, body) { text ->
             parseOrderJson(JSONObject(text))

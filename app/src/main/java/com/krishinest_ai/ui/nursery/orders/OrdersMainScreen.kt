@@ -42,6 +42,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryTabRow
@@ -81,6 +82,38 @@ import kotlin.math.roundToInt
 
 private val IndianLocale: Locale = Locale.forLanguageTag("en-IN")
 
+internal fun orderStageRank(stage: String): Int = when (stage.trim().lowercase()) {
+    "requested" -> 0
+    "confirmed" -> 1
+    "packed" -> 2
+    "dispatched" -> 3
+    "ready" -> 4
+    "delivered" -> 5
+    else -> -1
+}
+
+internal fun effectiveOrderStage(order: MarketplaceOrder): String {
+    val st = order.status.trim().lowercase()
+    if (st in setOf("cancelled", "rejected")) return st
+    val stage = order.fulfilmentStage.trim().lowercase().ifBlank { st }
+    return if (orderStageRank(st) > orderStageRank(stage)) st else stage
+}
+
+private fun matchesOrderFilter(order: MarketplaceOrder, filter: String): Boolean {
+    val st = order.status.trim().lowercase()
+    val stage = effectiveOrderStage(order)
+    return when (filter) {
+        "requested" -> st == "requested"
+        "confirmed" -> st == "confirmed" && stage !in setOf("packed", "dispatched")
+        "packed" -> st == "confirmed" && stage == "packed"
+        "dispatched" -> st == "confirmed" && stage == "dispatched"
+        "ready" -> st == "ready"
+        "delivered" -> st == "delivered"
+        "closed" -> st in setOf("cancelled", "rejected")
+        else -> true
+    }
+}
+
 @Composable
 fun OrdersMainScreen(
     state: NurseryHomeState,
@@ -93,6 +126,9 @@ fun OrdersMainScreen(
     onOpenRequestDetail: (PlantRequestItem) -> Unit,
     onAcceptOrder: (String) -> Unit,
     onDeclineOrder: (MarketplaceOrder) -> Unit,
+    onAdvanceTracking: (orderId: String, stage: String) -> Unit = { _, _ -> },
+    onMarkReady: (orderId: String) -> Unit = {},
+    onCompleteHandover: (MarketplaceOrder) -> Unit = {},
     onAcceptRequest: (String) -> Unit,
     onUpdateRequestStatus: (String, String, String) -> Unit = { reqId, nextSt, _ ->
         if (nextSt == "confirmed") onAcceptRequest(reqId)
@@ -123,16 +159,7 @@ fun OrdersMainScreen(
     val filteredOrders = remember(state.allOrders, orderStatusFilter, search) {
         val term = search.trim().lowercase()
         state.allOrders.filter { o ->
-            val stMatch = when (orderStatusFilter) {
-                "requested" -> o.status == "requested"
-                "confirmed" -> o.status == "confirmed" && o.fulfilmentStage !in setOf("packed", "dispatched")
-                "packed" -> o.status == "confirmed" && o.fulfilmentStage == "packed"
-                "dispatched" -> o.status == "confirmed" && o.fulfilmentStage == "dispatched"
-                "ready" -> o.status == "ready"
-                "delivered" -> o.status == "delivered"
-                "closed" -> o.status in setOf("cancelled", "rejected")
-                else -> true
-            }
+            val stMatch = matchesOrderFilter(o, orderStatusFilter)
             val sMatch = term.isEmpty() || "${o.requestCode} ${o.farmerName} ${o.crop} ${o.variety}".lowercase().contains(term)
             stMatch && sMatch
         }
@@ -274,6 +301,9 @@ fun OrdersMainScreen(
                     onOpenOrderDetail = onOpenOrderDetail,
                     onAcceptOrder = onAcceptOrder,
                     onDeclineOrder = onDeclineOrder,
+                    onAdvanceTracking = onAdvanceTracking,
+                    onMarkReady = onMarkReady,
+                    onCompleteHandover = onCompleteHandover,
                 )
             } else {
                 PlantRequestsSegmentBody(
@@ -300,6 +330,9 @@ fun OrdersSegmentBody(
     onOpenOrderDetail: (MarketplaceOrder) -> Unit,
     onAcceptOrder: (String) -> Unit,
     onDeclineOrder: (MarketplaceOrder) -> Unit,
+    onAdvanceTracking: (orderId: String, stage: String) -> Unit = { _, _ -> },
+    onMarkReady: (orderId: String) -> Unit = {},
+    onCompleteHandover: (MarketplaceOrder) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -322,27 +355,23 @@ fun OrdersSegmentBody(
     val filteredOrders = remember(state.allOrders, orderStatusFilter, effectiveSearch) {
         val term = effectiveSearch.trim().lowercase()
         state.allOrders.filter { o ->
-            val stMatch = when (orderStatusFilter) {
-                "requested" -> o.status == "requested"
-                "confirmed" -> o.status == "confirmed" && o.fulfilmentStage !in setOf("packed", "dispatched")
-                "packed" -> o.status == "confirmed" && o.fulfilmentStage == "packed"
-                "dispatched" -> o.status == "confirmed" && o.fulfilmentStage == "dispatched"
-                "ready" -> o.status == "ready"
-                "delivered" -> o.status == "delivered"
-                "closed" -> o.status in setOf("cancelled", "rejected")
-                else -> true
-            }
+            val stMatch = matchesOrderFilter(o, orderStatusFilter)
             val sMatch = term.isEmpty() || "${o.requestCode} ${o.farmerName} ${o.crop} ${o.variety}".lowercase().contains(term)
             stMatch && sMatch
         }
     }
 
     val pendingCash = remember(state.allOrders) {
-        state.allOrders.filter { it.status in setOf("requested", "confirmed", "ready") && it.paymentStatus != "paid" }
-            .sumOf { it.totalAmount }
+        state.allOrders.filter {
+            it.status.trim().lowercase() in setOf("requested", "confirmed", "ready") &&
+                it.paymentStatus.trim().lowercase() != "paid"
+        }.sumOf { it.totalAmount }
     }
 
     Column(Modifier.fillMaxSize()) {
+        if (state.updatingOrderId != null) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
         if (showInlineSearchAndExport) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
@@ -385,17 +414,7 @@ fun OrdersSegmentBody(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             orderStatuses.forEach { (key, label) ->
-                val cnt = state.allOrders.count { o ->
-                    when (key) {
-                        "requested" -> o.status == "requested"
-                        "confirmed" -> o.status == "confirmed" && o.fulfilmentStage !in setOf("packed", "dispatched")
-                        "packed" -> o.status == "confirmed" && o.fulfilmentStage == "packed"
-                        "dispatched" -> o.status == "confirmed" && o.fulfilmentStage == "dispatched"
-                        "ready" -> o.status == "ready"
-                        "delivered" -> o.status == "delivered"
-                        else -> o.status in setOf("cancelled", "rejected")
-                    }
-                }
+                val cnt = state.allOrders.count { o -> matchesOrderFilter(o, key) }
                 FilterChip(
                     selected = orderStatusFilter == key,
                     onClick = { orderStatusFilter = key },
@@ -410,7 +429,7 @@ fun OrdersSegmentBody(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         ) {
             Text(
-                text = "${state.newOrdersCount} new  |  ${state.allOrders.count { it.status == "ready" }} ready  |  ₹${nf.format(pendingCash.toLong())} pending",
+                text = "${state.newOrdersCount} new  |  ${state.allOrders.count { it.status.trim().lowercase() == "ready" }} ready  |  ₹${nf.format(pendingCash.toLong())} pending",
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.onPrimaryContainer,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -440,6 +459,9 @@ fun OrdersSegmentBody(
                         onClick = { onOpenOrderDetail(order) },
                         onAccept = { onAcceptOrder(order.id) },
                         onDecline = { onDeclineOrder(order) },
+                        onAdvanceTracking = { stage -> onAdvanceTracking(order.id, stage) },
+                        onMarkReady = { onMarkReady(order.id) },
+                        onCompleteHandover = { onCompleteHandover(order) },
                     )
                 }
             }
@@ -552,12 +574,27 @@ private fun OrderListCard(
     onClick: () -> Unit,
     onAccept: () -> Unit,
     onDecline: () -> Unit,
+    onAdvanceTracking: (stage: String) -> Unit,
+    onMarkReady: () -> Unit,
+    onCompleteHandover: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val nf = NumberFormat.getNumberInstance(IndianLocale)
     var dragOffset by remember(order.id) { mutableFloatStateOf(0f) }
 
-    val (payLabel, payColor) = when (order.paymentStatus.lowercase()) {
+    val st = order.status.trim().lowercase()
+    val stage = effectiveOrderStage(order)
+    val stageTint = when (stage) {
+        "requested" -> Sun
+        "confirmed" -> Color(0xFF0284C7)
+        "packed" -> Color(0xFF4F46E5)
+        "dispatched" -> Color(0xFF7C3AED)
+        "ready" -> AccentGreen
+        "delivered" -> AccentGreen
+        else -> colors.error
+    }
+
+    val (payLabel, payColor) = when (order.paymentStatus.trim().lowercase()) {
         "paid" -> "Paid" to AccentGreen
         "refunded" -> "Refunded" to colors.onSurfaceVariant
         "unpaid", "failed" -> "Unpaid" to colors.error
@@ -574,7 +611,7 @@ private fun OrderListCard(
             .fillMaxWidth()
             .offset { IntOffset(dragOffset.roundToInt(), 0) }
             .then(
-                if (order.status == "requested" && isOnline && !busy) {
+                if (st == "requested" && isOnline && !busy) {
                     Modifier.pointerInput(order.id) {
                         detectHorizontalDragGestures(
                             onDragEnd = {
@@ -596,11 +633,11 @@ private fun OrderListCard(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(order.requestCode, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = colors.primary)
-                Surface(color = colors.primaryContainer, shape = RoundedCornerShape(8.dp)) {
+                Surface(color = stageTint.copy(alpha = 0.16f), shape = RoundedCornerShape(8.dp)) {
                     Text(
-                        text = order.fulfilmentStage.ifBlank { order.status }.replaceFirstChar(Char::uppercase),
+                        text = stage.replaceFirstChar(Char::uppercase),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = colors.primary,
+                        color = stageTint,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
@@ -620,18 +657,64 @@ private fun OrderListCard(
             if (order.nurseryUnread > 0) {
                 Text("${order.nurseryUnread} new message${if (order.nurseryUnread > 1) "s" else ""}", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = colors.error)
             }
-            if (order.status == "requested") {
-                Spacer(Modifier.height(2.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = onDecline, enabled = isOnline && !busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
-                        Text("Decline", color = colors.error)
-                    }
-                    Button(onClick = onAccept, enabled = isOnline && !busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
-                        if (busy) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
-                        } else {
-                            Text("Accept", fontWeight = FontWeight.Bold)
+            when (st) {
+                "requested" -> {
+                    Spacer(Modifier.height(2.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = onDecline, enabled = isOnline && !busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+                            Text("Decline", color = colors.error)
                         }
+                        Button(onClick = onAccept, enabled = isOnline && !busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+                            if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                            else Text("Accept", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                "confirmed" -> {
+                    Spacer(Modifier.height(2.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        if (stage !in setOf("packed", "dispatched")) {
+                            OutlinedButton(
+                                onClick = { onAdvanceTracking("packed") },
+                                enabled = isOnline && !busy,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                            ) {
+                                Text(if (busy) "Saving…" else "Mark packed", fontWeight = FontWeight.SemiBold)
+                            }
+                        } else if (stage == "packed") {
+                            OutlinedButton(
+                                onClick = { onAdvanceTracking("dispatched") },
+                                enabled = isOnline && !busy,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                            ) {
+                                Text(if (busy) "Saving…" else "Dispatched", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        Button(
+                            onClick = onMarkReady,
+                            enabled = isOnline && !busy,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                        ) {
+                            if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                            else Text("Mark ready", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                "ready" -> {
+                    Spacer(Modifier.height(2.dp))
+                    Button(
+                        onClick = onCompleteHandover,
+                        enabled = isOnline && !busy,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                    ) {
+                        if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                        else Text("Complete handover / Delivered", fontWeight = FontWeight.Bold)
                     }
                 }
             }

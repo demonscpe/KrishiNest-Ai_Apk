@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -103,6 +104,8 @@ fun MarketRouteHost(
     var editorError by remember { mutableStateOf<String?>(null) }
 
     var quickDeclineOrder by remember { mutableStateOf<MarketplaceOrder?>(null) }
+    var quickHandoverOrder by remember { mutableStateOf<MarketplaceOrder?>(null) }
+    var quickCashCollected by remember { mutableStateOf(false) }
     var quickRejectRequest by remember { mutableStateOf<PlantRequestItem?>(null) }
     var quickReason by remember { mutableStateOf("") }
 
@@ -302,6 +305,12 @@ fun MarketRouteHost(
                             onOpenOrderDetail = { o -> route = MarketSubRoute.OrderDetail(o.id) },
                             onAcceptOrder = vm::acceptOrder,
                             onDeclineOrder = { o -> quickReason = ""; quickDeclineOrder = o },
+                            onAdvanceTracking = { orderId, stage -> vm.updateOrderTrackingStage(orderId, stage) },
+                            onMarkReady = vm::markOrderReady,
+                            onCompleteHandover = { o ->
+                                quickCashCollected = o.paymentStatus.trim().lowercase() == "paid"
+                                quickHandoverOrder = o
+                            },
                         )
                         2 -> PlantRequestsSegmentBody(
                             state = state,
@@ -504,6 +513,46 @@ fun MarketRouteHost(
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
                 ) { Text("Decline", fontWeight = FontWeight.Bold) }
+            },
+        )
+    }
+
+    quickHandoverOrder?.let { order ->
+        val isPaid = order.paymentStatus.trim().lowercase() == "paid"
+        AlertDialog(
+            onDismissRequest = { quickHandoverOrder = null },
+            title = { Text("Complete handover for ${order.requestCode}?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (isPaid) {
+                            "Online payment is already received. Completing handover deducts ${order.plants} plants from batch stock."
+                        } else {
+                            "Completing handover marks this order delivered and deducts ${order.plants} plants from batch stock."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (!isPaid && order.paymentStatus.trim().lowercase() != "refunded") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Cash collected?", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                            Switch(checked = quickCashCollected, onCheckedChange = { quickCashCollected = it })
+                        }
+                    }
+                }
+            },
+            dismissButton = { TextButton(onClick = { quickHandoverOrder = null }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val cash = quickCashCollected
+                        quickHandoverOrder = null
+                        vm.updateOrderWithReason(order.id, "delivered", "", cash, "Order delivered & handover completed!") {}
+                    },
+                ) { Text("Deliver order", fontWeight = FontWeight.Bold) }
             },
         )
     }

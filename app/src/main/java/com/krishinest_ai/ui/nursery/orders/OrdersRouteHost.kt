@@ -1,11 +1,14 @@
 package com.krishinest_ai.ui.nursery.orders
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -14,8 +17,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import com.krishinest_ai.data.MarketplaceOrder
 import com.krishinest_ai.data.NurseryHomeState
 import com.krishinest_ai.data.PlantRequestItem
@@ -43,6 +48,8 @@ fun OrdersRouteHost(
     val busy by vm.marketBusy.collectAsState()
     var route by remember { mutableStateOf<OrdersSubRoute>(OrdersSubRoute.Main) }
     var quickDeclineOrder by remember { mutableStateOf<MarketplaceOrder?>(null) }
+    var quickHandoverOrder by remember { mutableStateOf<MarketplaceOrder?>(null) }
+    var quickCashCollected by remember { mutableStateOf(false) }
     var quickRejectRequest by remember { mutableStateOf<PlantRequestItem?>(null) }
     var quickReason by remember { mutableStateOf("") }
 
@@ -67,6 +74,12 @@ fun OrdersRouteHost(
                 onOpenRequestDetail = { req -> route = OrdersSubRoute.RequestDetail(req.id) },
                 onAcceptOrder = vm::acceptOrder,
                 onDeclineOrder = { o -> quickReason = ""; quickDeclineOrder = o },
+                onAdvanceTracking = { orderId, stage -> vm.updateOrderTrackingStage(orderId, stage) },
+                onMarkReady = vm::markOrderReady,
+                onCompleteHandover = { o ->
+                    quickCashCollected = o.paymentStatus.trim().lowercase() == "paid"
+                    quickHandoverOrder = o
+                },
                 onAcceptRequest = { reqId ->
                     vm.updatePlantRequestStatus(reqId, "confirmed", "Request accepted.")
                 },
@@ -172,6 +185,46 @@ fun OrdersRouteHost(
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 ) { Text("Decline", fontWeight = FontWeight.Bold) }
+            },
+        )
+    }
+
+    quickHandoverOrder?.let { order ->
+        val isPaid = order.paymentStatus.trim().lowercase() == "paid"
+        AlertDialog(
+            onDismissRequest = { quickHandoverOrder = null },
+            title = { Text("Complete handover for ${order.requestCode}?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (isPaid) {
+                            "Online payment is already received. Completing handover deducts ${order.plants} plants from batch stock."
+                        } else {
+                            "Completing handover marks this order delivered and deducts ${order.plants} plants from batch stock."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (!isPaid && order.paymentStatus.trim().lowercase() != "refunded") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Cash collected?", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                            Switch(checked = quickCashCollected, onCheckedChange = { quickCashCollected = it })
+                        }
+                    }
+                }
+            },
+            dismissButton = { TextButton(onClick = { quickHandoverOrder = null }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val cash = quickCashCollected
+                        quickHandoverOrder = null
+                        vm.updateOrderWithReason(order.id, "delivered", "", cash, "Order delivered & handover completed!") {}
+                    },
+                ) { Text("Deliver order", fontWeight = FontWeight.Bold) }
             },
         )
     }
