@@ -179,14 +179,19 @@ fun MarketRouteHost(
                                     }
                                 }
                                 Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.surfaceVariant)
-                                        .clickable(onClick = onOpenAlerts),
+                                    modifier = Modifier.size(42.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(Icons.Filled.Notifications, "Notifications", tint = colors.onSurface, modifier = Modifier.size(20.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.surfaceVariant)
+                                            .clickable(onClick = onOpenAlerts),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(Icons.Filled.Notifications, "Notifications", tint = colors.onSurface, modifier = Modifier.size(20.dp))
+                                    }
                                     if (state.unreadAlertsCount > 0) {
                                         Surface(
                                             color = colors.error,

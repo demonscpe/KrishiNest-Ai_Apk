@@ -53,6 +53,8 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Inventory2
@@ -249,8 +251,11 @@ fun NurseryProfileScreen(
                         BadgedBox(
                             badge = {
                                 if (homeState.unreadAlertsCount > 0) {
-                                    Badge(containerColor = colors.primary) {
-                                        Text(homeState.unreadAlertsCount.coerceAtMost(99).toString())
+                                    Badge(containerColor = colors.error) {
+                                        Text(
+                                            text = if (homeState.unreadAlertsCount > 99) "99+" else homeState.unreadAlertsCount.toString(),
+                                            color = colors.onError,
+                                        )
                                     }
                                 }
                             },
@@ -670,6 +675,14 @@ fun NurseryProfileScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(stringResource(R.string.notifications_title), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
                                 Text(stringResource(R.string.notifications_sub), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            }
+                            if (settings.notifMaster) {
+                                Icon(
+                                    imageVector = if (showNotifExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                    contentDescription = null,
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
                             }
                             Switch(
                                 checked = settings.notifMaster,
