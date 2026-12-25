@@ -337,7 +337,7 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
             issues = emptyList(),
             orders = cached.orders,
             listings = cached.listings,
-            plantRequests = emptyList(),
+            plantRequests = cached.requests,
             alerts = emptyList(),
             weather = null,
         )
@@ -684,16 +684,28 @@ class NurseryViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
             _marketBusy.value = true
-            when (val res = backendService.updatePlantRequest(token, requestId, status, message, photoFileIds)) {
+            val targetStatus = status?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+            val successMsg = when (targetStatus) {
+                "confirmed" -> "Request accepted!"
+                "growing" -> "Request marked Growing!"
+                "ready" -> "Request marked Ready!"
+                "delivered" -> "Request marked Delivered!"
+                "rejected" -> "Request rejected."
+                else -> "Progress update posted!"
+            }
+            when (val res = backendService.updatePlantRequest(token, requestId, targetStatus, message, photoFileIds)) {
                 is ApiResult.Success -> {
                     _marketBusy.value = false
-                    applyUpdatedPlantRequestImmediately(res.data, "Plant request updated.")
+                    applyUpdatedPlantRequestImmediately(res.data, successMsg)
                     refresh(silent = true)
                     onDone()
                 }
                 is ApiResult.Error -> {
                     _marketBusy.value = false
                     _state.value = _state.value.copy(errorMessage = res.message)
+                    if (res.statusCode == 409) {
+                        refresh(silent = true)
+                    }
                     onError(res.message)
                 }
             }

@@ -11,6 +11,7 @@ import com.krishinest_ai.data.NurseryBatch
 import com.krishinest_ai.data.NurseryIssue
 import com.krishinest_ai.data.NurseryShed
 import com.krishinest_ai.data.PlantRequestItem
+import com.krishinest_ai.data.PlantRequestProgressUpdate
 import com.krishinest_ai.data.QueuedMutation
 import com.krishinest_ai.data.SeedLot
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -333,6 +334,18 @@ class KrishiNestSqliteDb private constructor(context: Context) :
             replaceEntityTable(
                 "requests",
                 requests.map { r ->
+                    val updatesJson = JSONArray().apply {
+                        r.updates.forEach { u ->
+                            put(
+                                JSONObject()
+                                    .put("status", u.status)
+                                    .put("message", u.message)
+                                    .put("actorRole", u.actorRole)
+                                    .put("createdAt", u.createdAt)
+                                    .put("photoFileIds", JSONArray(u.photoFileIds)),
+                            )
+                        }
+                    }
                     Triple(
                         r.id,
                         r.createdAt,
@@ -346,7 +359,9 @@ class KrishiNestSqliteDb private constructor(context: Context) :
                             .put("status", r.status)
                             .put("neededWithinDays", r.neededWithinDays)
                             .put("notes", r.notes)
-                            .put("createdAt", r.createdAt),
+                            .put("updates", updatesJson)
+                            .put("createdAt", r.createdAt)
+                            .put("updatedAt", r.updatedAt),
                     )
                 },
             )
@@ -516,6 +531,35 @@ class KrishiNestSqliteDb private constructor(context: Context) :
             plantCount = l.optInt("plantCount"),
             published = l.optBoolean("published"),
             computedStatus = l.optString("computedStatus"),
+        )
+    }
+
+    fun loadRequests(): List<PlantRequestItem> = queryEntityTable("requests").map { r ->
+        val uArr = r.optJSONArray("updates") ?: JSONArray()
+        val updates = List(uArr.length()) { i ->
+            val u = uArr.optJSONObject(i) ?: JSONObject()
+            val pArr = u.optJSONArray("photoFileIds") ?: JSONArray()
+            PlantRequestProgressUpdate(
+                status = u.optString("status").trim().lowercase(),
+                message = u.optString("message"),
+                photoFileIds = List(pArr.length()) { j -> pArr.optString(j) }.filter { it.isNotBlank() },
+                actorRole = u.optString("actorRole", "nursery"),
+                createdAt = u.optString("createdAt"),
+            )
+        }
+        PlantRequestItem(
+            id = r.optString("id"),
+            crop = r.optString("crop"),
+            farmerName = r.optString("farmerName"),
+            quantity = r.optInt("quantity"),
+            nurseryUnread = r.optInt("nurseryUnread"),
+            status = r.optString("status", "requested").trim().lowercase(),
+            variety = r.optString("variety"),
+            neededWithinDays = r.optInt("neededWithinDays", 30),
+            notes = r.optString("notes"),
+            updates = updates,
+            createdAt = r.optString("createdAt"),
+            updatedAt = r.optString("updatedAt").ifBlank { r.optString("createdAt") },
         )
     }
 

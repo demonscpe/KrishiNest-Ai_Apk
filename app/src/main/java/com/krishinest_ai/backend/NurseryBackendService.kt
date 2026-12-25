@@ -936,7 +936,7 @@ class NurseryBackendService(
             val u = updatesArr.getJSONObject(j)
             val pIds = u.optJSONArray("photo_file_ids") ?: JSONArray()
             PlantRequestProgressUpdate(
-                status = u.optStr("status"),
+                status = u.optStr("status").trim().lowercase(),
                 message = u.optStr("message"),
                 photoFileIds = List(pIds.length()) { k -> pIds.optString(k) }.filter { it.isNotBlank() },
                 actorRole = u.optStr("actor_role").ifBlank { "nursery" },
@@ -949,7 +949,7 @@ class NurseryBackendService(
             farmerName = p.optString("farmer_name", "Farmer"),
             quantity = p.optInt("quantity", 0),
             nurseryUnread = p.optInt("nursery_unread", 0),
-            status = p.optString("status", "requested"),
+            status = p.optString("status", "requested").trim().lowercase(),
             variety = p.optStr("variety"),
             neededWithinDays = p.optInt("needed_within_days", 30),
             notes = p.optStr("notes"),
@@ -975,7 +975,8 @@ class NurseryBackendService(
         val body = JSONObject()
             .put("message", message.trim())
             .put("photo_file_ids", JSONArray(photoFileIds.take(5)))
-        if (!status.isNullOrBlank()) body.put("status", status)
+        val normalizedStatus = status?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+        if (normalizedStatus != null) body.put("status", normalizedStatus)
         return http.request("PATCH", "/marketplace/plant-requests/$requestId", token, body) { text ->
             parsePlantRequestJson(JSONObject(text))
         }

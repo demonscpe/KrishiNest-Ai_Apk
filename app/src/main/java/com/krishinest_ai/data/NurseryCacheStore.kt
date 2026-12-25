@@ -58,6 +58,7 @@ class NurseryCacheStore(context: Context) {
         val seeds: List<SeedLot>,
         val orders: List<MarketplaceOrder>,
         val listings: List<MyListing>,
+        val requests: List<PlantRequestItem> = emptyList(),
         val lastSyncedAtMillis: Long?,
     )
 
@@ -69,6 +70,7 @@ class NurseryCacheStore(context: Context) {
             seeds = db.loadSeeds(),
             orders = db.loadOrders(),
             listings = db.loadListings(),
+            requests = db.loadRequests(),
             lastSyncedAtMillis = lastSyncedAtMillis,
         )
     }.getOrNull()

@@ -306,9 +306,13 @@ fun MarketRouteHost(
                         2 -> PlantRequestsSegmentBody(
                             state = state,
                             showInlineSearch = true,
+                            busy = busy,
                             onOpenRequestDetail = { req -> route = MarketSubRoute.RequestDetail(req.id) },
                             onAcceptRequest = { reqId ->
                                 vm.updatePlantRequestStatus(reqId, "confirmed", "Request accepted.")
+                            },
+                            onUpdateRequestStatus = { reqId, nextStatus, msg ->
+                                vm.updatePlantRequestStatus(reqId, nextStatus, msg)
                             },
                             onRejectRequest = { req -> quickReason = ""; quickRejectRequest = req },
                         )

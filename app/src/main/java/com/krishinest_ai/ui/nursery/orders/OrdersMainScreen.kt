@@ -94,7 +94,11 @@ fun OrdersMainScreen(
     onAcceptOrder: (String) -> Unit,
     onDeclineOrder: (MarketplaceOrder) -> Unit,
     onAcceptRequest: (String) -> Unit,
+    onUpdateRequestStatus: (String, String, String) -> Unit = { reqId, nextSt, _ ->
+        if (nextSt == "confirmed") onAcceptRequest(reqId)
+    },
     onRejectRequest: (PlantRequestItem) -> Unit,
+    busy: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -137,9 +141,10 @@ fun OrdersMainScreen(
     val filteredRequests = remember(state.plantRequests, requestStatusFilter, search) {
         val term = search.trim().lowercase()
         state.plantRequests.filter { r ->
+            val st = r.status.trim().lowercase()
             val stMatch = when (requestStatusFilter) {
-                "closed" -> r.status in setOf("rejected", "cancelled")
-                else -> r.status == requestStatusFilter
+                "closed" -> st in setOf("rejected", "cancelled")
+                else -> st == requestStatusFilter
             }
             val sMatch = term.isEmpty() || "${r.crop} ${r.variety} ${r.farmerName}".lowercase().contains(term)
             stMatch && sMatch
@@ -274,8 +279,10 @@ fun OrdersMainScreen(
                 PlantRequestsSegmentBody(
                     state = state,
                     searchQuery = search,
+                    busy = busy,
                     onOpenRequestDetail = onOpenRequestDetail,
                     onAcceptRequest = onAcceptRequest,
+                    onUpdateRequestStatus = onUpdateRequestStatus,
                     onRejectRequest = onRejectRequest,
                 )
             }
@@ -445,8 +452,10 @@ fun PlantRequestsSegmentBody(
     state: NurseryHomeState,
     searchQuery: String = "",
     showInlineSearch: Boolean = false,
+    busy: Boolean = false,
     onOpenRequestDetail: (PlantRequestItem) -> Unit,
     onAcceptRequest: (String) -> Unit,
+    onUpdateRequestStatus: (requestId: String, status: String, message: String) -> Unit = { _, _, _ -> },
     onRejectRequest: (PlantRequestItem) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -457,9 +466,10 @@ fun PlantRequestsSegmentBody(
     val filteredRequests = remember(state.plantRequests, requestStatusFilter, effectiveSearch) {
         val term = effectiveSearch.trim().lowercase()
         state.plantRequests.filter { r ->
+            val st = r.status.trim().lowercase()
             val stMatch = when (requestStatusFilter) {
-                "closed" -> r.status in setOf("rejected", "cancelled")
-                else -> r.status == requestStatusFilter
+                "closed" -> st in setOf("rejected", "cancelled")
+                else -> st == requestStatusFilter
             }
             val sMatch = term.isEmpty() || "${r.crop} ${r.variety} ${r.farmerName}".lowercase().contains(term)
             stMatch && sMatch
@@ -491,7 +501,10 @@ fun PlantRequestsSegmentBody(
                 "delivered" to "Delivered",
                 "closed" to "Closed",
             ).forEach { (key, label) ->
-                val cnt = state.plantRequests.count { r -> if (key == "closed") r.status in setOf("rejected", "cancelled") else r.status == key }
+                val cnt = state.plantRequests.count { r ->
+                    val st = r.status.trim().lowercase()
+                    if (key == "closed") st in setOf("rejected", "cancelled") else st == key
+                }
                 FilterChip(
                     selected = requestStatusFilter == key,
                     onClick = { requestStatusFilter = key },
@@ -519,8 +532,10 @@ fun PlantRequestsSegmentBody(
                     PlantRequestCard(
                         req = req,
                         isOnline = state.isOnline,
+                        busy = busy,
                         onClick = { onOpenRequestDetail(req) },
                         onAccept = { onAcceptRequest(req.id) },
+                        onAdvanceStatus = { nextStatus, note -> onUpdateRequestStatus(req.id, nextStatus, note) },
                         onReject = { onRejectRequest(req) },
                     )
                 }
@@ -628,11 +643,22 @@ private fun OrderListCard(
 private fun PlantRequestCard(
     req: PlantRequestItem,
     isOnline: Boolean,
+    busy: Boolean,
     onClick: () -> Unit,
     onAccept: () -> Unit,
+    onAdvanceStatus: (status: String, message: String) -> Unit,
     onReject: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val st = req.status.trim().lowercase()
+    val statusTint = when (st) {
+        "requested" -> Sun
+        "confirmed" -> Color(0xFF0284C7)
+        "growing" -> colors.primary
+        "ready" -> AccentGreen
+        "delivered" -> AccentGreen
+        else -> colors.error
+    }
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
@@ -641,11 +667,11 @@ private fun PlantRequestCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("${req.crop}${if (req.variety.isNotBlank()) " - ${req.variety}" else ""}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                Surface(color = colors.primaryContainer, shape = RoundedCornerShape(8.dp)) {
-                    Text(req.status.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = colors.primary, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                Text("${req.crop}${if (req.variety.isNotBlank()) " - ${req.variety}" else ""}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
+                Surface(color = statusTint.copy(alpha = 0.16f), shape = RoundedCornerShape(8.dp)) {
+                    Text(st.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = statusTint, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
                 }
             }
             Text("${req.farmerName} · ${req.quantity} plants · Needed within ${req.neededWithinDays} days", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
@@ -655,14 +681,44 @@ private fun PlantRequestCard(
             if (req.nurseryUnread > 0) {
                 Text("${req.nurseryUnread} new message${if (req.nurseryUnread > 1) "s" else ""}", style = MaterialTheme.typography.labelSmall, color = colors.error)
             }
-            if (req.status == "requested") {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = onReject, enabled = isOnline, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+            when (st) {
+                "requested" -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = onReject, enabled = isOnline && !busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
                         Text("Reject", color = colors.error)
                     }
-                    Button(onClick = onAccept, enabled = isOnline, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
-                        Text("Accept", fontWeight = FontWeight.Bold)
+                    Button(onClick = onAccept, enabled = isOnline && !busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+                        if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                        else Text("Accept", fontWeight = FontWeight.Bold)
                     }
+                }
+                "confirmed" -> Button(
+                    onClick = { onAdvanceStatus("growing", "Started growing seedlings.") },
+                    enabled = isOnline && !busy,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                ) {
+                    if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                    else Text("Start growing", fontWeight = FontWeight.Bold)
+                }
+                "growing" -> Button(
+                    onClick = { onAdvanceStatus("ready", "Seedlings are ready.") },
+                    enabled = isOnline && !busy,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                ) {
+                    if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                    else Text("Mark ready", fontWeight = FontWeight.Bold)
+                }
+                "ready" -> Button(
+                    onClick = { onAdvanceStatus("delivered", "Seedlings delivered.") },
+                    enabled = isOnline && !busy,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                ) {
+                    if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                    else Text("Mark delivered", fontWeight = FontWeight.Bold)
                 }
             }
         }

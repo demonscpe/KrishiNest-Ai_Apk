@@ -70,7 +70,11 @@ fun OrdersRouteHost(
                 onAcceptRequest = { reqId ->
                     vm.updatePlantRequestStatus(reqId, "confirmed", "Request accepted.")
                 },
+                onUpdateRequestStatus = { reqId, nextStatus, msg ->
+                    vm.updatePlantRequestStatus(reqId, nextStatus, msg)
+                },
                 onRejectRequest = { req -> quickReason = ""; quickRejectRequest = req },
+                busy = busy,
             )
         }
 
