@@ -706,20 +706,29 @@ private fun FarmerOrderCard(
                 }
             }
 
-            // Payment & Contact Actions (keeps Pay at Nursery + offers Pay Now on ANY open unpaid order!)
-            val canPayOnlineNow = order.paymentStatus !in setOf("paid", "refunded") &&
-                order.status in setOf("requested", "confirmed", "ready")
-            if (canPayOnlineNow) {
+            // Payment & Contact Actions: Pay Now is visible ONLY once the nursery confirms the order!
+            val isConfirmedOrReady = order.status in setOf("confirmed", "ready")
+            val isUnpaidOpen = order.paymentStatus !in setOf("paid", "refunded")
+            if (isConfirmedOrReady && isUnpaidOpen) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(enabled = isOnline, onClick = onPayOnline, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
                         Icon(Icons.Filled.Payments, null, modifier = Modifier.size(16.dp))
                         Text(" Pay Now")
                     }
-                    if (order.paymentOption == "online" && order.paymentStatus != "pay_at_nursery" && order.status in setOf("requested", "confirmed")) {
+                    if (order.paymentOption == "online" && order.paymentStatus != "pay_at_nursery" && order.status == "confirmed") {
                         OutlinedButton(enabled = isOnline, onClick = onSwitchCod, shape = RoundedCornerShape(10.dp)) {
                             Text("Pay at Nursery")
                         }
                     }
+                }
+            } else if (order.status == "requested" && isUnpaidOpen) {
+                Surface(color = Sun.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Payment unlocks once the nursery confirms this order.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF8C5A00),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
                 }
             }
 
@@ -839,6 +848,24 @@ private fun FarmerPlantRequestCard(
             }
             if (req.updates.isNotEmpty()) {
                 Text("Latest update: ${req.updates.last().message}", style = MaterialTheme.typography.labelMedium, color = EmeraldPrimary)
+            }
+            when (req.status.lowercase()) {
+                "requested" -> Surface(color = Sun.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Payment opens after the nursery confirms availability & price.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF8C5A00),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+                "confirmed", "growing", "ready" -> Surface(color = colors.primaryContainer.copy(alpha = 0.65f), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Confirmed by nursery — coordinate price & payment in Chat or pay at pickup/delivery.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EmeraldPrimary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

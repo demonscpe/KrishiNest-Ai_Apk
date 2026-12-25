@@ -97,6 +97,11 @@ class FarmerBackendService(
         val deliveryAvailable: Boolean,
         val rating: Double,
         val reviewCount: Int,
+        val district: String = "",
+        val state: String = "",
+        val categories: List<String> = emptyList(),
+        val deliveryRadiusKm: Double? = null,
+        val expectedReadyDate: String = "",
     )
 
     data class PublicNurseryItem(
@@ -111,6 +116,14 @@ class FarmerBackendService(
         val deliveryRadiusKm: Double?,
         val specialties: String,
         val categories: List<String>,
+        val district: String = "",
+        val state: String = "",
+        val nurseryType: String = "",
+        val yearsInOperation: Int? = null,
+        val facilities: String = "",
+        val listingCount: Int = 0,
+        val listedPlantCount: Int = 0,
+        val listedCrops: List<String> = emptyList(),
     )
 
     data class WishlistAlertItem(
@@ -437,12 +450,13 @@ class FarmerBackendService(
             val arr = BackendHttpClient.parseArray(text)
             List(arr.length()) { i ->
                 val o = arr.getJSONObject(i)
+                val catsArr = o.optJSONArray("categories") ?: JSONArray()
                 FarmerListingItem(
                     id = o.optString("id"),
                     batchId = o.optString("batch_id"),
                     crop = o.optString("crop", "Seedling"),
                     variety = o.optString("variety", ""),
-                    nurseryName = o.optString("nursery_name", "Nursery"),
+                    nurseryName = o.optString("nursery_name").ifBlank { o.optString("name") }.ifBlank { "Registered Nursery" },
                     nurseryPublicId = o.optString("nursery_public_id", ""),
                     nurseryLocation = o.optString("nursery_location", ""),
                     verified = o.optBoolean("verified", false),
@@ -456,6 +470,11 @@ class FarmerBackendService(
                     deliveryAvailable = o.optBoolean("delivery_available", false),
                     rating = o.optDouble("average_rating", 0.0),
                     reviewCount = o.optInt("review_count", 0),
+                    district = o.optString("district", ""),
+                    state = o.optString("state", ""),
+                    categories = List(catsArr.length()) { j -> catsArr.optString(j) }.filter { it.isNotBlank() },
+                    deliveryRadiusKm = if (o.has("delivery_radius_km") && !o.isNull("delivery_radius_km")) o.optDouble("delivery_radius_km") else null,
+                    expectedReadyDate = o.optString("expected_ready_date").takeUnless { it == "null" }.orEmpty(),
                 )
             }
         }
@@ -466,9 +485,14 @@ class FarmerBackendService(
             List(arr.length()) { i ->
                 val n = arr.getJSONObject(i)
                 val catsArr = n.optJSONArray("categories") ?: JSONArray()
+                val cropsArr = n.optJSONArray("listed_crops") ?: JSONArray()
+                val resolvedName = n.optString("name")
+                    .ifBlank { n.optString("nursery_name") }
+                    .ifBlank { n.optString("display_name") }
+                    .ifBlank { "Registered Nursery" }
                 PublicNurseryItem(
                     publicId = n.optString("public_id").ifBlank { n.optString("id") },
-                    nurseryName = n.optString("nursery_name", "Nursery"),
+                    nurseryName = resolvedName,
                     ownerName = n.optString("owner_name", ""),
                     location = n.optString("location", ""),
                     verified = n.optBoolean("verified", false),
@@ -477,7 +501,15 @@ class FarmerBackendService(
                     deliveryAvailable = n.optBoolean("delivery_available", false),
                     deliveryRadiusKm = if (n.has("delivery_radius_km") && !n.isNull("delivery_radius_km")) n.optDouble("delivery_radius_km") else null,
                     specialties = n.optString("specialties", ""),
-                    categories = List(catsArr.length()) { j -> catsArr.optString(j) },
+                    categories = List(catsArr.length()) { j -> catsArr.optString(j) }.filter { it.isNotBlank() },
+                    district = n.optString("district", ""),
+                    state = n.optString("state", ""),
+                    nurseryType = n.optString("nursery_type", ""),
+                    yearsInOperation = if (n.has("years_in_operation") && !n.isNull("years_in_operation")) n.optInt("years_in_operation") else null,
+                    facilities = n.optString("facilities", ""),
+                    listingCount = n.optInt("listing_count", 0),
+                    listedPlantCount = n.optInt("listed_plant_count", 0),
+                    listedCrops = List(cropsArr.length()) { j -> cropsArr.optString(j) }.filter { it.isNotBlank() },
                 )
             }
         }

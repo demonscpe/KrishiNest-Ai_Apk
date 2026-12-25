@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -108,195 +109,17 @@ fun FarmerHomeScreen(
     onOpenSchemes: () -> Unit,
     onOpenRagChat: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val openOrders = state.orders.filter { it.status !in setOf("delivered", "cancelled", "rejected") }
-    val activeCrops = state.crops.filter { it.status in setOf("Planned", "Planted") }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background),
-    ) {
-        Surface(color = colors.background, shadowElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("KrishiNest AI · Farmer", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-                    Text(
-                        text = "Welcome back, ${state.farmerName}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!state.isOnline) {
-                        Icon(Icons.Filled.CloudOff, contentDescription = "Offline", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                    }
-                    ThemeToggleButton(isDark = isDark, onToggle = onToggleTheme)
-                }
-            }
-        }
-
-        PullToRefreshBox(
-            isRefreshing = state.isRefreshing,
-            onRefresh = onRefresh,
-            modifier = Modifier.weight(1f),
-        ) {
-            if (state.isInitialLoading && state.listings.isEmpty() && state.fields.isEmpty()) {
-                CardListSkeletonLayout()
-            } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    // Weather Strip
-                    state.weather?.let { w ->
-                        item {
-                            Surface(
-                                color = colors.primaryContainer,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Icon(Icons.Filled.WbSunny, null, tint = Sun, modifier = Modifier.size(28.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text("${w.tempC}°C · Rain ${w.rainChancePercent}%", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                        Text(w.tip, style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 2x2 KPIs
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                FarmerKpiCard("Mapped fields", state.fields.size.toString(), Icons.Filled.LocationOn, Modifier.weight(1f)) {
-                                    onNavigateTab(FarmerTab.LANDS)
-                                }
-                                FarmerKpiCard("Active crops", activeCrops.size.toString(), Icons.Filled.Eco, Modifier.weight(1f)) {
-                                    onNavigateTab(FarmerTab.LANDS)
-                                }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                FarmerKpiCard("Open orders", openOrders.size.toString(), Icons.Filled.ShoppingBag, Modifier.weight(1f)) {
-                                    onNavigateTab(FarmerTab.REQUESTS)
-                                }
-                                FarmerKpiCard("Seedlings live", state.listings.size.toString(), Icons.Filled.Storefront, Modifier.weight(1f)) {
-                                    onNavigateTab(FarmerTab.MARKET)
-                                }
-                            }
-                        }
-                    }
-
-                    // Quick actions
-                    item {
-                        Text("Quick actions", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                        Spacer(Modifier.height(8.dp))
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            FarmerQuickPill("Buy seedlings", Icons.Filled.Storefront) { onNavigateTab(FarmerTab.MARKET) }
-                            FarmerQuickPill("Verify QR", Icons.Filled.QrCodeScanner, onClick = onOpenPassportVerify)
-                            FarmerQuickPill("Plant Scan", Icons.Filled.CameraAlt, onClick = onOpenPlantScan)
-                            FarmerQuickPill("Schemes", Icons.Filled.AccountBalance, onClick = onOpenSchemes)
-                            FarmerQuickPill("AI RAG", Icons.Filled.AutoAwesome, onClick = onOpenRagChat)
-                        }
-                    }
-
-                    // Latest Orders preview
-                    item {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Recent seedling orders", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                            TextButton(onClick = { onNavigateTab(FarmerTab.REQUESTS) }) { Text("See all") }
-                        }
-                    }
-                    if (state.orders.isEmpty()) {
-                        item {
-                            Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("No seedling orders yet", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                    Text("Browse verified nurseries to order healthy traceable seedlings.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                                    Button(onClick = { onNavigateTab(FarmerTab.MARKET) }, shape = RoundedCornerShape(12.dp)) {
-                                        Text("Browse Market")
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        items(state.orders.take(3), key = { it.id }) { o ->
-                            Card(
-                                onClick = { onNavigateTab(FarmerTab.REQUESTS) },
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = colors.surface),
-                                border = BorderStroke(1.dp, colors.outlineVariant),
-                            ) {
-                                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("${o.crop} (${o.plants} plants)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                        Text("${o.requestCode} · ${o.status.replaceFirstChar(Char::uppercase)}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                                    }
-                                    Text("₹${o.totalAmount.toInt()}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FarmerKpiCard(
-    label: String,
-    value: String,
-    icon: ImageVector,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Card(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surface),
-        border = BorderStroke(1.dp, colors.outlineVariant),
-        modifier = modifier,
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1)
-                Icon(icon, null, tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
-            }
-            Text(value, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold), color = colors.onSurface)
-        }
-    }
-}
-
-@Composable
-private fun FarmerQuickPill(label: String, icon: ImageVector, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Surface(
-            onClick = onClick,
-            color = MaterialTheme.colorScheme.primaryContainer,
-            shape = CircleShape,
-            modifier = Modifier.size(54.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary)
-            }
-        }
-        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-    }
+    FarmerHomePremiumDashboard(
+        state = state,
+        isDark = isDark,
+        onToggleTheme = onToggleTheme,
+        onRefresh = onRefresh,
+        onNavigateTab = onNavigateTab,
+        onOpenPassportVerify = onOpenPassportVerify,
+        onOpenPlantScan = onOpenPlantScan,
+        onOpenSchemes = onOpenSchemes,
+        onOpenRagChat = onOpenRagChat,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -344,6 +167,7 @@ fun FarmerMarketTab(
     var search by rememberSaveable { mutableStateOf("") }
     var verifiedOnly by rememberSaveable { mutableStateOf(false) }
     var deliveryOnly by rememberSaveable { mutableStateOf(false) }
+    var categoryFilter by rememberSaveable { mutableStateOf("All") }
     var sortMode by rememberSaveable { mutableStateOf("recommended") } // recommended | price_asc | stock_desc | rating_desc
 
     var checkoutListing by remember { mutableStateOf<FarmerListingItem?>(null) }
@@ -354,12 +178,21 @@ fun FarmerMarketTab(
     var wishCrop by remember { mutableStateOf("") }
     var wishVariety by remember { mutableStateOf("") }
 
-    val filteredListings = remember(state.listings, search, verifiedOnly, deliveryOnly, sortMode) {
+    val availableCategories = remember(state.listings, state.nurseries) {
+        (state.listings.flatMap { it.categories } + state.nurseries.flatMap { it.categories })
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+    }
+
+    val filteredListings = remember(state.listings, search, verifiedOnly, deliveryOnly, categoryFilter, sortMode) {
         val term = search.trim().lowercase()
         val base = state.listings.filter { l ->
             (!verifiedOnly || l.verified) &&
                 (!deliveryOnly || l.deliveryAvailable) &&
-                (term.isEmpty() || "${l.crop} ${l.variety} ${l.nurseryName} ${l.nurseryLocation}".lowercase().contains(term))
+                (categoryFilter == "All" || l.categories.any { it.equals(categoryFilter, ignoreCase = true) }) &&
+                (term.isEmpty() || "${l.crop} ${l.variety} ${l.nurseryName} ${l.nurseryLocation} ${l.district} ${l.state}".lowercase().contains(term))
         }
         when (sortMode) {
             "price_asc" -> base.sortedBy { it.pricePerPlant }
@@ -368,26 +201,42 @@ fun FarmerMarketTab(
             else -> base
         }
     }
-    val filteredNurseries = remember(state.nurseries, search, verifiedOnly) {
+    val filteredNurseries = remember(state.nurseries, search, verifiedOnly, deliveryOnly, categoryFilter, sortMode) {
         val term = search.trim().lowercase()
-        state.nurseries.filter { n ->
+        val base = state.nurseries.filter { n ->
             (!verifiedOnly || n.verified) &&
-                (term.isEmpty() || "${n.nurseryName} ${n.location} ${n.specialties}".lowercase().contains(term))
+                (!deliveryOnly || n.deliveryAvailable) &&
+                (categoryFilter == "All" || n.categories.any { it.equals(categoryFilter, ignoreCase = true) }) &&
+                (term.isEmpty() || "${n.nurseryName} ${n.location} ${n.district} ${n.specialties} ${n.listedCrops.joinToString(" ")}".lowercase().contains(term))
+        }
+        when (sortMode) {
+            "stock_desc" -> base.sortedByDescending { it.listedPlantCount }
+            "rating_desc" -> base.sortedByDescending { it.rating }
+            else -> base.sortedBy { it.nurseryName.lowercase() }
         }
     }
 
     Column(modifier = Modifier.fillMaxSize().background(colors.background)) {
         Surface(color = colors.background, shadowElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.statusBarsPadding()) {
-                Text(
-                    text = "Marketplace",
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Marketplace",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    )
+                    IconButton(onClick = onRefresh) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh marketplace", tint = colors.primary)
+                    }
+                }
                 PrimaryTabRow(selectedTabIndex = segment) {
-                    Tab(selected = segment == 0, onClick = { segment = 0 }, text = { Text("Seedlings (${filteredListings.size})") })
-                    Tab(selected = segment == 1, onClick = { segment = 1 }, text = { Text("Nurseries (${filteredNurseries.size})") })
-                    Tab(selected = segment == 2, onClick = { segment = 2 }, text = { Text("Wishlist (${state.wishlist.size})") })
+                    Tab(selected = segment == 0, onClick = { segment = 0 }, text = { Text("Seedlings (${filteredListings.size})", maxLines = 1) })
+                    Tab(selected = segment == 1, onClick = { segment = 1 }, text = { Text("Nurseries (${filteredNurseries.size})", maxLines = 1) })
+                    Tab(selected = segment == 2, onClick = { segment = 2 }, text = { Text("Request", maxLines = 1) })
+                    Tab(selected = segment == 3, onClick = { segment = 3 }, text = { Text("Wishlist (${state.wishlist.size})", maxLines = 1) })
                 }
             }
         }
@@ -395,12 +244,19 @@ fun FarmerMarketTab(
         PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = onRefresh, modifier = Modifier.weight(1f)) {
             if (state.isInitialLoading && state.listings.isEmpty() && state.nurseries.isEmpty()) {
                 CardListSkeletonLayout()
+            } else if (segment == 2) {
+                MarketPlantRequestTab(
+                    state = state,
+                    nurseries = state.nurseries,
+                    onCreatePlantRequest = onCreatePlantRequest,
+                    onViewRequests = onViewRequests,
+                )
             } else {
                 LazyColumn(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (segment != 2) {
+                    if (segment != 3) {
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 AppTextField(
@@ -429,12 +285,36 @@ fun FarmerMarketTab(
                                         FilterChip(selected = sortMode == k, onClick = { sortMode = k }, label = { Text(lbl) })
                                     }
                                 }
+                                if (availableCategories.isNotEmpty()) {
+                                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        (listOf("All") + availableCategories).forEach { cat ->
+                                            FilterChip(
+                                                selected = categoryFilter == cat,
+                                                onClick = { categoryFilter = cat },
+                                                label = { Text(cat.replaceFirstChar(Char::uppercase), maxLines = 1) },
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
 
                     when (segment) {
                         0 -> {
+                            if (filteredListings.isEmpty()) {
+                                item {
+                                    Surface(color = colors.surfaceVariant.copy(alpha = 0.5f), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = if (state.listings.isEmpty()) "No published seedlings available right now. Check back soon or add a Wishlist alert!"
+                                            else "No seedlings match your current filters.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurfaceVariant,
+                                            modifier = Modifier.padding(16.dp),
+                                        )
+                                    }
+                                }
+                            }
                             items(filteredListings, key = { it.id }) { l ->
                                 Card(
                                     shape = RoundedCornerShape(16.dp),
@@ -442,27 +322,49 @@ fun FarmerMarketTab(
                                     border = BorderStroke(1.dp, colors.outlineVariant),
                                 ) {
                                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Column(Modifier.weight(1f)) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                 Text("${l.crop}${if (l.variety.isNotBlank()) " — ${l.variety}" else ""}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    Text(l.nurseryName, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                                    Text(l.nurseryName, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = EmeraldPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     if (l.verified) Icon(Icons.Filled.Verified, null, tint = AccentGreen, modifier = Modifier.size(14.dp))
                                                 }
+                                                if (l.nurseryLocation.isNotBlank()) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                        Icon(Icons.Filled.LocationOn, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(12.dp))
+                                                        Text(l.nurseryLocation, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    }
+                                                }
                                             }
-                                            Text("₹${l.pricePerPlant}/plant", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary)
+                                            Column(horizontalAlignment = Alignment.End) {
+                                                Text("₹${l.pricePerPlant}/plant", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = EmeraldPrimary)
+                                                l.pricePerTray?.let {
+                                                    Text("₹$it/tray", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                                }
+                                            }
                                         }
-                                        Text(
-                                            text = "${l.plantCount} available · Min ${l.minimumPlants} plants${l.pricePerTray?.let { " · ₹$it/tray" }.orEmpty()}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.onSurfaceVariant,
-                                        )
+                                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Surface(color = colors.primaryContainer, shape = RoundedCornerShape(8.dp)) {
+                                                Text(l.growthStage.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = EmeraldPrimary, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
+                                            }
+                                            Text(
+                                                text = "${l.plantCount} in stock · Min ${l.minimumPlants}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                            if (l.expectedReadyDate.isNotBlank()) {
+                                                Text("· Ready ${l.expectedReadyDate}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                            }
+                                        }
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                             if (l.deliveryAvailable) {
                                                 Surface(color = colors.primaryContainer, shape = RoundedCornerShape(8.dp)) {
                                                     Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                                                         Icon(Icons.Filled.LocalShipping, null, modifier = Modifier.size(13.dp), tint = EmeraldPrimary)
-                                                        Text("Delivery", style = MaterialTheme.typography.labelSmall)
+                                                        Text(
+                                                            l.deliveryRadiusKm?.let { "Delivery ${it.toInt()} km" } ?: "Delivery",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                        )
                                                     }
                                                 }
                                             }
@@ -478,7 +380,7 @@ fun FarmerMarketTab(
                                                 onClick = { checkoutListing = l },
                                                 shape = RoundedCornerShape(12.dp),
                                             ) {
-                                                Text("Order")
+                                                Text("Order", fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
@@ -487,6 +389,19 @@ fun FarmerMarketTab(
                         }
 
                         1 -> {
+                            if (filteredNurseries.isEmpty()) {
+                                item {
+                                    Surface(color = colors.surfaceVariant.copy(alpha = 0.5f), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = if (state.nurseries.isEmpty()) "No nurseries listed yet. Pull down to refresh."
+                                            else "No nurseries match your current filters.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurfaceVariant,
+                                            modifier = Modifier.padding(16.dp),
+                                        )
+                                    }
+                                }
+                            }
                             items(filteredNurseries, key = { it.publicId }) { n ->
                                 Card(
                                     shape = RoundedCornerShape(16.dp),
@@ -494,29 +409,88 @@ fun FarmerMarketTab(
                                     border = BorderStroke(1.dp, colors.outlineVariant),
                                 ) {
                                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Column(Modifier.weight(1f)) {
-                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                    Text(n.nurseryName, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                    if (n.verified) Icon(Icons.Filled.Verified, null, tint = AccentGreen, modifier = Modifier.size(16.dp))
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Surface(color = colors.primaryContainer, shape = CircleShape, modifier = Modifier.size(44.dp)) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(Icons.Filled.Storefront, null, tint = EmeraldPrimary, modifier = Modifier.size(22.dp))
+                                                    }
                                                 }
-                                                Text(n.location.ifBlank { "Horticulture Nursery" }, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                        Text(
+                                                            n.nurseryName,
+                                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                            color = colors.onSurface,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false),
+                                                        )
+                                                        if (n.verified) Icon(Icons.Filled.Verified, "Verified", tint = AccentGreen, modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                        Icon(Icons.Filled.LocationOn, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(13.dp))
+                                                        Text(
+                                                            n.location.ifBlank { listOf(n.district, n.state).filter { it.isNotBlank() }.joinToString(", ").ifBlank { "Horticulture Nursery" } },
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = colors.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
                                             }
                                             if (n.rating > 0) {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Icon(Icons.Filled.Star, null, tint = Sun, modifier = Modifier.size(16.dp))
-                                                    Text(" ${"%.1f".format(n.rating)}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                                                Surface(color = Sun.copy(alpha = 0.16f), shape = RoundedCornerShape(8.dp)) {
+                                                    Row(Modifier.padding(horizontal = 7.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                        Icon(Icons.Filled.Star, null, tint = Sun, modifier = Modifier.size(13.dp))
+                                                        Text(" ${"%.1f".format(n.rating)}", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                                                    }
                                                 }
                                             }
                                         }
+
+                                        // Nursery stats chips
+                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            if (n.nurseryType.isNotBlank()) {
+                                                Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
+                                                    Text(n.nurseryType.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
+                                                }
+                                            }
+                                            n.yearsInOperation?.takeIf { it > 0 }?.let { yrs ->
+                                                Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
+                                                    Text("$yrs yrs exp.", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
+                                                }
+                                            }
+                                            if (n.listingCount > 0) {
+                                                Surface(color = colors.primaryContainer, shape = RoundedCornerShape(8.dp)) {
+                                                    Text("${n.listingCount} listings · ${n.listedPlantCount} plants", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = EmeraldPrimary, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
+                                                }
+                                            }
+                                            if (n.deliveryAvailable) {
+                                                Surface(color = AccentGreen.copy(alpha = 0.16f), shape = RoundedCornerShape(8.dp)) {
+                                                    Text(n.deliveryRadiusKm?.let { "Delivery ${it.toInt()} km" } ?: "Delivery", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = EmeraldPrimary, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
+                                                }
+                                            }
+                                        }
+
+                                        if (n.listedCrops.isNotEmpty()) {
+                                            Text(
+                                                "Crops: ${n.listedCrops.take(5).joinToString(", ")}${if (n.listedCrops.size > 5) " +${n.listedCrops.size - 5} more" else ""}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = EmeraldPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                         if (n.specialties.isNotBlank()) {
-                                            Text("Specialties: ${n.specialties}", style = MaterialTheme.typography.bodySmall)
+                                            Text("Specialties: ${n.specialties}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         }
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                             OutlinedButton(
                                                 onClick = { publicStorefrontNursery = n },
                                                 shape = RoundedCornerShape(12.dp),
-                                                modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                                                modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                                             ) {
                                                 Text("View Page")
                                             }
@@ -524,7 +498,7 @@ fun FarmerMarketTab(
                                                 enabled = state.isOnline,
                                                 onClick = { requestNursery = n },
                                                 shape = RoundedCornerShape(12.dp),
-                                                modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                                                modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                                             ) {
                                                 Text("Custom Request")
                                             }
@@ -534,7 +508,7 @@ fun FarmerMarketTab(
                             }
                         }
 
-                        2 -> {
+                        3 -> {
                             item {
                                 Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -554,6 +528,13 @@ fun FarmerMarketTab(
                                             Icon(Icons.Filled.BookmarkAdd, null, modifier = Modifier.size(18.dp))
                                             Text("  Notify me when listed")
                                         }
+                                    }
+                                }
+                            }
+                            if (state.wishlist.isEmpty()) {
+                                item {
+                                    Surface(color = colors.surfaceVariant.copy(alpha = 0.5f), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Text("No wishlist alerts yet. Add a crop above to get notified when a nursery lists it.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.padding(16.dp))
                                     }
                                 }
                             }
@@ -588,8 +569,14 @@ fun FarmerMarketTab(
                     Text(n.nurseryName, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
                     if (n.verified) Icon(Icons.Filled.Verified, null, tint = AccentGreen)
                 }
-                Text(n.location.ifBlank { "Verified KrishiNest Partner Nursery" }, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Text(n.location.ifBlank { listOf(n.district, n.state).filter { it.isNotBlank() }.joinToString(", ").ifBlank { "Verified KrishiNest Partner Nursery" } }, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (n.nurseryType.isNotBlank()) Surface(color = colors.primaryContainer, shape = RoundedCornerShape(8.dp)) { Text(n.nurseryType.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.labelSmall, color = EmeraldPrimary, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) }
+                    n.yearsInOperation?.takeIf { it > 0 }?.let { Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(8.dp)) { Text("$it yrs in operation", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) } }
+                    if (n.rating > 0) Surface(color = Sun.copy(alpha = 0.16f), shape = RoundedCornerShape(8.dp)) { Text("★ ${"%.1f".format(n.rating)} (${n.reviewCount})", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) }
+                }
                 if (n.specialties.isNotBlank()) Text("Specialties: ${n.specialties}", style = MaterialTheme.typography.bodySmall)
+                if (n.facilities.isNotBlank()) Text("Facilities: ${n.facilities}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = {
@@ -682,16 +669,12 @@ fun FarmerMarketTab(
                 if (fulfilment == "delivery") {
                     AppTextField(value = address, onValueChange = { address = it; err = null }, label = "Delivery address (required)")
                 }
-                Text("Payment option", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = payOption == "pay_at_nursery", onClick = { payOption = "pay_at_nursery" }, label = { Text("Pay at nursery") })
-                    FilterChip(selected = payOption == "online", onClick = { payOption = "online" }, label = { Text("Pay online now") })
-                }
-                if (payOption == "online") {
+                Surface(color = Sun.copy(alpha = 0.14f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        "Next step opens UPI QR / UPI ID (MPIN 1234), Net Banking, or Card checkout with instant Payment Receipt PDF.",
+                        "Payment opens after the nursery confirms your order — you can then pay online (UPI / Net Banking / Card) or pay at the nursery.",
                         style = MaterialTheme.typography.labelSmall,
-                        color = EmeraldPrimary,
+                        color = Color(0xFF8C5A00),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                     )
                 }
                 AppTextField(value = notes, onValueChange = { notes = it }, label = "Notes (optional)")
@@ -711,24 +694,17 @@ fun FarmerMarketTab(
                         busy = true; err = null
                         onPlaceOrder(
                             listing, qtyInt, unit, name, phone,
-                            fulfilment, address, notes, payOption, "",
+                            fulfilment, address, notes, "pay_at_nursery", "",
                             { msg -> busy = false; err = msg },
                             { busy = false; checkoutListing = null },
-                            { created ->
-                                if (payOption == "online") paymentOrderAfterCheckout = created
-                                else placedNurseryOrder = created
-                            },
+                            { created -> placedNurseryOrder = created },
                         )
                     },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                 ) {
                     Text(
-                        when {
-                            busy -> "Submitting order…"
-                            payOption == "online" -> "Continue to Pay ₹${"%.2f".format(totalPrice)}"
-                            else -> "Place Order (Pay at nursery)"
-                        },
+                        if (busy) "Submitting order…" else "Submit Order Request (₹${"%.2f".format(totalPrice)})",
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -737,29 +713,26 @@ fun FarmerMarketTab(
         }
     }
 
-    // Pay at Nursery order placed confirmation with optional "Pay Now" button
+    // Order placed confirmation — payment unlocks once nursery confirms
     placedNurseryOrder?.let { ord ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { placedNurseryOrder = null },
-            title = { Text("Order Placed!") },
+            title = { Text("Order Request Sent!") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("${ord.requestCode} · ${ord.crop} (${ord.plants} plants)", fontWeight = FontWeight.Bold, color = EmeraldPrimary)
-                    Text("Total: ₹${"%.2f".format(ord.totalAmount)} · Pay at nursery", style = MaterialTheme.typography.bodySmall)
-                    Text("Want to pay online now using UPI QR, UPI ID, Net Banking or Card?", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { placedNurseryOrder = null; onViewRequests() }) {
-                    Text("View My Requests")
+                    Text("Total: ₹${"%.2f".format(ord.totalAmount)}", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "The Pay Now button will appear in My Requests as soon as the nursery confirms your order.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val target = ord
-                    placedNurseryOrder = null
-                    paymentOrderAfterCheckout = target
-                }) { Text("Pay Now") }
+                Button(onClick = { placedNurseryOrder = null; onViewRequests() }) {
+                    Text("View My Requests")
+                }
             },
         )
     }
