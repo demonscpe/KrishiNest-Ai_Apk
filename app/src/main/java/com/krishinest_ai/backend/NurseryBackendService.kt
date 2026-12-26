@@ -576,8 +576,8 @@ class NurseryBackendService(
             path = "/files/upload-sessions",
             token = token,
             body = intentBody,
-            connectTimeoutMs = 5_000,
-            readTimeoutMs = 30_000,
+            connectTimeoutMs = 15_000,
+            readTimeoutMs = 45_000,
         ) { text ->
             val obj = JSONObject(text)
             obj.optString("upload_session_id") to obj.optString("signed_url")
@@ -624,8 +624,8 @@ class NurseryBackendService(
             path = "/files/upload-sessions/$sessionId/complete",
             token = token,
             body = JSONObject(),
-            connectTimeoutMs = 5_000,
-            readTimeoutMs = 30_000,
+            connectTimeoutMs = 15_000,
+            readTimeoutMs = 45_000,
         ) { text ->
             val obj = JSONObject(text)
             UploadedFileResult(
@@ -1732,7 +1732,7 @@ class NurseryBackendService(
             .put("display_name", profile.ownerName.trim())
             .put("phone_number", profile.phoneNumber.trim())
             .put("nursery_details", details)
-        return http.request("PATCH", "/users/me", token, body, connectTimeoutMs = 5_000, readTimeoutMs = 20_000) { text ->
+        return http.request("PATCH", "/users/me", token, body, connectTimeoutMs = 15_000, readTimeoutMs = 30_000) { text ->
             parseFullNurseryProfile(JSONObject(text))
         }
     }

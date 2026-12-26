@@ -61,12 +61,16 @@ object BackendConfig {
         list.add(deviceFallbackUrl)
         list.add(PRODUCTION_BASE_URL)
 
-        // Debug-only local fallbacks when testing offline against local PC
-        if (isEmulator()) {
-            list.add("http://10.0.2.2:8001")
-            list.add("http://127.0.0.1:8001")
-        } else {
-            list.add("http://127.0.0.1:8001")
+        // Debug-only local fallbacks only when explicitly targeting a local http:// server
+        val wantsLocal = primaryBaseUrl.startsWith("http://", ignoreCase = true) ||
+            customBaseUrl.startsWith("http://", ignoreCase = true)
+        if (wantsLocal) {
+            if (isEmulator()) {
+                list.add("http://10.0.2.2:8001")
+                list.add("http://127.0.0.1:8001")
+            } else {
+                list.add("http://127.0.0.1:8001")
+            }
         }
         return list.filter { it.isNotBlank() }.distinct()
     }

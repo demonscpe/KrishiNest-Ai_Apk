@@ -66,7 +66,7 @@ jobs:
         if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
         env:
           PROD_API_BASE_URL: ${{ secrets.PROD_API_BASE_URL }}
-        run: ./gradlew :app:bundleRelease -PapiBaseUrl="${PROD_API_BASE_URL:-https://api.krishinest.ai}" --console=plain
+        run: ./gradlew :app:bundleRelease -PapiBaseUrl="${PROD_API_BASE_URL:-https://krishinest-ai-api.onrender.com}" --console=plain
 
       - name: Upload Release App Bundle (.aab)
         if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')

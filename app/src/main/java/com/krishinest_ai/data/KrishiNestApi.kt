@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URLEncoder
 import java.net.URL
 
@@ -264,9 +265,10 @@ class KrishiNestApi(
                 val url = URL("$host/api/v1$path")
                 connection = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = method
-                    connectTimeout = 2_000
-                    readTimeout = 10_000
+                    connectTimeout = 15_000
+                    readTimeout = 60_000
                     setRequestProperty("Accept", "application/json")
+                    setRequestProperty("User-Agent", "KrishiNestAI-Android/${BuildConfig.VERSION_NAME}")
                     if (!bearerToken.isNullOrBlank()) {
                         setRequestProperty("Authorization", "Bearer $bearerToken")
                     }
@@ -301,10 +303,13 @@ class KrishiNestApi(
         }
         val detail = lastError?.localizedMessage?.takeIf { it.isNotBlank() }
         ApiResult.Error(
-            message = if (detail != null) {
-                "Unable to reach server ($detail)."
-            } else {
-                "Unable to reach server. Please check your internet connection."
+            message = when {
+                lastError is SocketTimeoutException ->
+                    "Server is waking up on Render. Please wait a few seconds and try again."
+                detail != null ->
+                    "Unable to reach server ($detail)."
+                else ->
+                    "Unable to reach server. Please check your internet connection."
             },
             code = "network_error",
             isNetworkError = true,

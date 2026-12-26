@@ -17,6 +17,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -44,8 +45,8 @@ class BackendHttpClient {
         path: String,
         token: String? = null,
         body: JSONObject? = null,
-        connectTimeoutMs: Int = 8_000,
-        readTimeoutMs: Int = 30_000,
+        connectTimeoutMs: Int = 15_000,
+        readTimeoutMs: Int = 60_000,
         idempotencyKey: String? = null,
         parse: (String) -> T,
     ): ApiResult<T> = withContext(Dispatchers.IO) {
@@ -139,7 +140,14 @@ class BackendHttpClient {
 
         val reason = lastNetworkError?.localizedMessage?.takeIf { it.isNotBlank() }
         ApiResult.Error(
-            message = if (reason != null) "Offline — unable to reach backend ($reason)." else "Offline — showing cached data.",
+            message = when {
+                lastNetworkError is SocketTimeoutException ->
+                    "Server is waking up on Render. Please wait a few seconds and retry."
+                reason != null ->
+                    "Offline — unable to reach backend ($reason)."
+                else ->
+                    "Offline — showing cached data."
+            },
             code = "network_error",
             isNetworkError = true,
         )
@@ -161,8 +169,8 @@ class BackendHttpClient {
         for (baseUrl in BackendConfig.candidateBaseUrls()) {
             try {
                 val callClient = sharedClient.newBuilder()
-                    .connectTimeout(8_000L, TimeUnit.MILLISECONDS)
-                    .readTimeout(35_000L, TimeUnit.MILLISECONDS)
+                    .connectTimeout(15_000L, TimeUnit.MILLISECONDS)
+                    .readTimeout(60_000L, TimeUnit.MILLISECONDS)
                     .build()
 
                 var attempt = executeOnce(
@@ -204,7 +212,14 @@ class BackendHttpClient {
                 return@withContext ApiResult.Error(e.message ?: "Download failed")
             }
         }
-        ApiResult.Error(lastErr?.localizedMessage ?: "Offline — unable to download file.", isNetworkError = true)
+        ApiResult.Error(
+            message = if (lastErr is SocketTimeoutException) {
+                "Server is waking up on Render. Please wait a few seconds and retry."
+            } else {
+                lastErr?.localizedMessage ?: "Offline — unable to download file."
+            },
+            isNetworkError = true,
+        )
     }
 
     private data class RawHttpOutcome(
