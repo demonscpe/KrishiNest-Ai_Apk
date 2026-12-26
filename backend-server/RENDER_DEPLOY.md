@@ -20,6 +20,9 @@ This guide deploys [`backend-server/`](./) to **Render** so the Android APK work
      - **Runtime:** `Docker`
      - **Health Check Path:** `/health/live`
 
+
+
+
 3. **Upload Firebase Admin Secret File**
    - Open your Render service → **Environment → Secret Files → Add Secret File**:
      - **Filename:** `firebase-sa.json` (mounted at `/etc/secrets/firebase-sa.json`)
